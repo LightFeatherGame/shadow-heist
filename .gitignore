@@ -1,0 +1,19 @@
+﻿/build/
+/build-*/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.exe
+*.obj
+*.pdb
+*.ilk
+.aiforopenide/
+
+# Runtime-generated config/save data
+shadow_heist.cfg
+shadow_heist.dat
+shadow_heist.json
+shadow_heist_input.cfg
