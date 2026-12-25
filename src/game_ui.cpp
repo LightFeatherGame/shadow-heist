@@ -170,6 +170,14 @@ void StealthGame::RenderSettings(Renderer& renderer) {
         }
         if (m_ui->Toggle(txt::kMinimapLabel, m_showMinimap)) RequestConfigSave();
         if (m_ui->Toggle(txt::kFovLabel, m_showFov)) RequestConfigSave();
+        if (m_ui->Toggle(txt::kMusicLabel, m_musicEnabled)) {
+            ApplyAudioSettings();
+            RequestConfigSave();
+        }
+        if (m_ui->SliderFloat(txt::kMusicVolLabel, m_musicVolume, 0.0f, 1.0f)) {
+            ApplyAudioSettings();
+            RequestConfigSave();
+        }
         int vib = m_vibrationLevel;
         if (m_ui->Option(txt::kVibrationLabel, vib, game::kVibrationLabels, game::kVibrationLevelCount)) {
             m_vibrationLevel = vib;
@@ -334,4 +342,5 @@ void StealthGame::RenderGameOver(Renderer& renderer) {
 void StealthGame::RenderVictory(Renderer& renderer) {
     RenderEndScreen(renderer, txt::kVictory, 6.5f, col::kExit, txt::kWinStatus, col::kGold);
 }
+
 

@@ -71,6 +71,8 @@ namespace Files {
 namespace ConfigKey {
     constexpr const char* kDifficulty         = "settings.difficulty";
     constexpr const char* kMasterVolume       = "settings.masterVolume"; // reserved, 0-1
+    constexpr const char* kMusicEnabled       = "settings.musicEnabled";
+    constexpr const char* kMusicVolume        = "settings.musicVolume";
     constexpr const char* kShowMinimap        = "settings.showMinimap";
     constexpr const char* kShowFov            = "settings.showFov";
     constexpr const char* kVSync              = "settings.vsync";
@@ -95,6 +97,8 @@ struct SettingsDefaults {
     bool showFov              = true;
     bool vsync                = true;
     bool lowLatency           = true;
+    bool musicEnabled         = true;
+    float musicVolume         = 0.70f;
     int vibrationLevel        = 2; // 0..3
 };
 constexpr SettingsDefaults kDefaultSettings{};
@@ -316,9 +320,13 @@ namespace Text {
     constexpr const char* kDifficultyLabel = "DIFFICULTY";
     constexpr const char* kMinimapLabel    = "MINIMAP";
     constexpr const char* kFovLabel        = "SHOW VISION";
+    constexpr const char* kMusicLabel      = "MUSIC";
+    constexpr const char* kMusicVolLabel   = "MUSIC VOLUME";
     constexpr const char* kVSyncLabel      = "VSYNC";
     constexpr const char* kLowLatencyLabel = "LOW LATENCY";
     constexpr const char* kVibrationLabel  = "VIBRATION";
 }
 
 } // namespace game
+
+

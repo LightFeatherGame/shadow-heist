@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "game_config.h"
+#include "audio.h"
 #include "lightfeather_math.h"
 #include "lightfeather_data.h"
 #include "lightfeather_ui.h"
@@ -61,6 +62,7 @@ private:
     void RequestConfigSave();
     void ApplyConfigValues();
     void ApplyInputSettings(lightfeather::Input& input);
+    void ApplyAudioSettings();
     void ResetSettings(lightfeather::Input& input);
     void SyncInputContext(lightfeather::Input& input);
     void StopVibration(lightfeather::Input& input);
@@ -168,6 +170,8 @@ private:
     bool m_showFov = game::kDefaultSettings.showFov;
     bool m_vsync = game::kDefaultSettings.vsync;
     bool m_lowLatency = game::kDefaultSettings.lowLatency;
+    bool m_musicEnabled = game::kDefaultSettings.musicEnabled;
+    float m_musicVolume = game::kDefaultSettings.musicVolume;
     int m_vibrationLevel = game::kDefaultSettings.vibrationLevel;
     int m_settingsTab = 0;
     lightfeather::Input::ActionId m_rebindAction = 0;
@@ -191,5 +195,10 @@ private:
     bool m_navAccept = false, m_navCancel = false;
     bool m_gameplayContext = false;
 
+    game::Audio m_audio;
     std::mt19937 m_rng{ std::random_device{}() };
 };
+
+
+
+

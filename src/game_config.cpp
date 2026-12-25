@@ -31,6 +31,8 @@ DataStore MakeDefaultStore() {
     store.Set(cfg::kShowFov, d.showFov);
     store.Set(cfg::kVSync, d.vsync);
     store.Set(cfg::kLowLatency, d.lowLatency);
+    store.Set(cfg::kMusicEnabled, d.musicEnabled);
+    store.Set(cfg::kMusicVolume, d.musicVolume);
     store.Set(cfg::kVibrationLevel, static_cast<int32_t>(d.vibrationLevel));
     store.Set(cfg::kHighScore, static_cast<int32_t>(0));
     store.Set(cfg::kBestFloor, static_cast<int32_t>(0));
@@ -156,6 +158,8 @@ void StealthGame::ApplyConfigValues() {
     m_showFov = m_config.GetBool(cfg::kShowFov, d.showFov);
     m_vsync = m_config.GetBool(cfg::kVSync, d.vsync);
     m_lowLatency = m_config.GetBool(cfg::kLowLatency, d.lowLatency);
+    m_musicEnabled = m_config.GetBool(cfg::kMusicEnabled, d.musicEnabled);
+    m_musicVolume = Clamp(m_config.GetFloat(cfg::kMusicVolume, d.musicVolume), lim::kVolumeMin, lim::kVolumeMax);
     m_vibrationLevel = static_cast<int>(m_config.GetInt32(cfg::kVibrationLevel,
         m_config.GetBool(cfg::kVibrationLegacy, d.vibrationLevel > 0) ? d.vibrationLevel : 0));
     m_vibrationLevel = Clamp(m_vibrationLevel, 0, game::kVibrationLevelCount - 1);
@@ -174,6 +178,8 @@ void StealthGame::SaveConfig() {
     m_config.Set(cfg::kShowFov, m_showFov);
     m_config.Set(cfg::kVSync, m_vsync);
     m_config.Set(cfg::kLowLatency, m_lowLatency);
+    m_config.Set(cfg::kMusicEnabled, m_musicEnabled);
+    m_config.Set(cfg::kMusicVolume, m_musicVolume);
     m_config.Set(cfg::kVibrationLevel, static_cast<int32_t>(m_vibrationLevel));
     m_config.Set(cfg::kHighScore, static_cast<int32_t>(m_highScore));
     m_config.Set(cfg::kBestFloor, static_cast<int32_t>(m_bestFloor));
@@ -191,6 +197,28 @@ void StealthGame::ApplyInputSettings(Input& input) {
     input.SetSettings(s);
 }
 
+void StealthGame::ApplyAudioSettings() {
+    m_audio.SetVolume(m_musicVolume);
+    if (m_musicEnabled) {
+        if (!m_audio.IsOpen()) {
+            // Try common relative locations (run from project root or from build/).
+            const wchar_t* candidates[] = {
+                L"assets\\music.mp3",
+                L"..\\assets\\music.mp3",
+                L"..\\..\\assets\\music.mp3"
+            };
+            for (const wchar_t* p : candidates) {
+                if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+                    if (m_audio.Open(p)) break;
+                }
+            }
+        }
+        if (m_audio.IsOpen() && !m_audio.IsPlaying()) m_audio.PlayLoop();
+    } else {
+        if (m_audio.IsPlaying()) m_audio.Stop();
+    }
+}
+
 void StealthGame::ResetSettings(Input& input) {
     const auto& d = game::kDefaultSettings;
     m_difficulty = d.difficulty;
@@ -198,12 +226,15 @@ void StealthGame::ResetSettings(Input& input) {
     m_showFov = d.showFov;
     m_vsync = d.vsync;
     m_lowLatency = d.lowLatency;
+    m_musicEnabled = d.musicEnabled;
+    m_musicVolume = d.musicVolume;
     m_vibrationLevel = d.vibrationLevel;
     if (m_engine) {
         m_engine->SetVSync(m_vsync);
         m_engine->SetLowLatency(m_lowLatency);
     }
     ApplyInputSettings(input);
+    ApplyAudioSettings();
     RequestConfigSave();
 }
 
@@ -250,3 +281,8 @@ void StealthGame::EnsureUi(Renderer& renderer) {
     theme.fontHeight = 18;
     m_ui = std::make_unique<ui::Ui>(m_engine->GetInput(), *m_canvas, theme);
 }
+
+
+
+
+

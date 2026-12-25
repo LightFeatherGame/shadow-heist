@@ -20,6 +20,7 @@ void StealthGame::Initialize(Engine& engine) {
     engine.GetInput().LoadBindings(game::Files::kBindings);
     engine.SetLowLatency(m_lowLatency);
     engine.SetVSync(m_vsync);
+    ApplyAudioSettings();
 
     m_screen = Screen::Splash;
     m_splashTimer = 0.0f;
@@ -67,6 +68,7 @@ void StealthGame::Update(float dt, Input& input) {
         if (m_config.ReloadIfChanged(game::Files::kConfigText)) {
             ApplyConfigValues();
             ApplyInputSettings(input);
+            ApplyAudioSettings();
             if (m_engine) { m_engine->SetVSync(m_vsync); m_engine->SetLowLatency(m_lowLatency); }
         }
     }
@@ -164,4 +166,6 @@ void StealthGame::Render(Renderer& renderer) {
 
     renderer.EndFrame();
 }
+
+
 
