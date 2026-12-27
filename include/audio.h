@@ -9,19 +9,25 @@ public:
     Audio() = default;
     ~Audio() { Shutdown(); }
 
-    bool Open(const std::wstring& path);
-    void PlayLoop();
-    void Stop();
-    void SetVolume(float volume01); // 0..1
+    bool Open(const std::wstring& stealthPath, const std::wstring& alertPath);
+    void Update(float dt, float alertTarget01); // 0 = stealth only, 1 = alert
+    void SetMasterVolume(float volume01);
+    void SetEnabled(bool enabled);
+    bool IsEnabled() const { return m_enabled; }
     bool IsOpen() const { return m_open; }
-    bool IsPlaying() const { return m_playing; }
     void Shutdown();
 
 private:
-    bool Send(const std::wstring& cmd);
+    bool OpenAlias(const std::wstring& path, const std::wstring& alias);
+    void SetAliasVolume(const std::wstring& alias, float volume01);
+    void PlayLoop(const std::wstring& alias);
+    void StopAlias(const std::wstring& alias);
+
     bool m_open = false;
-    bool m_playing = false;
-    float m_volume = 0.7f;
+    bool m_enabled = true;
+    float m_masterVolume = 0.7f;
+    float m_alertMix = 0.0f;      // current mix 0..1
+    float m_fadeSpeed = 1.8f;     // mix units per second (smooth)
 };
 
 } // namespace game

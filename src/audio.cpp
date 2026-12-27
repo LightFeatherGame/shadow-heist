@@ -1,65 +1,99 @@
 ﻿#include "audio.h"
 #include <mmsystem.h>
 #include <algorithm>
+#include <cmath>
 
 namespace game {
 namespace {
 std::wstring Quote(const std::wstring& s) {
     return L"\"" + s + L"\"";
 }
+float Clamp01(float v) { return (std::max)(0.0f, (std::min)(1.0f, v)); }
 }
 
-bool Audio::Send(const std::wstring& cmd) {
-    mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
-    // mciSendString returns 0 on success; but we keep it simple and non-fatal.
-    return true;
-}
-
-bool Audio::Open(const std::wstring& path) {
-    Shutdown();
-    // mpegvideo works for mp3; waveaudio for wav. "type mpegvideo" is explicit.
-    std::wstring cmd = L"open " + Quote(path) + L" type mpegvideo alias shmusic";
+bool Audio::OpenAlias(const std::wstring& path, const std::wstring& alias) {
+    std::wstring cmd = L"open " + Quote(path) + L" type mpegvideo alias " + alias;
     MCIERROR err = mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
     if (err != 0) {
-        // fallback: let MCI guess type
-        cmd = L"open " + Quote(path) + L" alias shmusic";
+        cmd = L"open " + Quote(path) + L" alias " + alias;
         err = mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
         if (err != 0) return false;
     }
-    m_open = true;
-    SetVolume(m_volume);
     return true;
 }
 
-void Audio::PlayLoop() {
-    if (!m_open) return;
-    mciSendStringW(L"play shmusic from 0 repeat", nullptr, 0, nullptr);
-    m_playing = true;
-}
-
-void Audio::Stop() {
-    if (!m_open) return;
-    mciSendStringW(L"stop shmusic", nullptr, 0, nullptr);
-    m_playing = false;
-}
-
-void Audio::SetVolume(float volume01) {
-    m_volume = (std::max)(0.0f, (std::min)(1.0f, volume01));
-    if (!m_open) return;
-    // MCI volume range is 0..1000
-    int v = static_cast<int>(m_volume * 1000.0f);
-    std::wstring cmd = L"setaudio shmusic volume to " + std::to_wstring(v);
+void Audio::SetAliasVolume(const std::wstring& alias, float volume01) {
+    int v = static_cast<int>(Clamp01(volume01) * 1000.0f);
+    std::wstring cmd = L"setaudio " + alias + L" volume to " + std::to_wstring(v);
     mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
+}
+
+void Audio::PlayLoop(const std::wstring& alias) {
+    std::wstring cmd = L"play " + alias + L" from 0 repeat";
+    mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
+}
+
+void Audio::StopAlias(const std::wstring& alias) {
+    std::wstring cmd = L"stop " + alias;
+    mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
+}
+
+bool Audio::Open(const std::wstring& stealthPath, const std::wstring& alertPath) {
+    Shutdown();
+    bool okStealth = OpenAlias(stealthPath, L"sh_stealth");
+    bool okAlert = OpenAlias(alertPath, L"sh_alert");
+    m_open = okStealth || okAlert;
+    if (okStealth) { SetAliasVolume(L"sh_stealth", 0.0f); PlayLoop(L"sh_stealth"); }
+    if (okAlert)   { SetAliasVolume(L"sh_alert", 0.0f);   PlayLoop(L"sh_alert"); }
+    // Apply initial mix.
+    m_alertMix = 0.0f;
+    Update(0.0f, 0.0f);
+    return m_open;
+}
+
+void Audio::SetMasterVolume(float volume01) {
+    m_masterVolume = Clamp01(volume01);
+}
+
+void Audio::SetEnabled(bool enabled) {
+    m_enabled = enabled;
+    if (!m_open) return;
+    if (!m_enabled) {
+        SetAliasVolume(L"sh_stealth", 0.0f);
+        SetAliasVolume(L"sh_alert", 0.0f);
+    }
+}
+
+void Audio::Update(float dt, float alertTarget01) {
+    if (!m_open) return;
+    if (!m_enabled) {
+        SetAliasVolume(L"sh_stealth", 0.0f);
+        SetAliasVolume(L"sh_alert", 0.0f);
+        return;
+    }
+
+    float target = Clamp01(alertTarget01);
+    // Fade toward target smoothly.
+    if (m_alertMix < target) {
+        m_alertMix = (std::min)(target, m_alertMix + m_fadeSpeed * dt);
+    } else if (m_alertMix > target) {
+        m_alertMix = (std::max)(target, m_alertMix - m_fadeSpeed * dt);
+    }
+
+    // Crossfade: stealth stays as base but ducks a bit when alert is high.
+    float stealthVol = m_masterVolume * (1.0f - 0.35f * m_alertMix);
+    float alertVol = m_masterVolume * m_alertMix;
+    SetAliasVolume(L"sh_stealth", stealthVol);
+    SetAliasVolume(L"sh_alert", alertVol);
 }
 
 void Audio::Shutdown() {
     if (!m_open) return;
-    mciSendStringW(L"stop shmusic", nullptr, 0, nullptr);
-    mciSendStringW(L"close shmusic", nullptr, 0, nullptr);
+    mciSendStringW(L"stop sh_stealth", nullptr, 0, nullptr);
+    mciSendStringW(L"close sh_stealth", nullptr, 0, nullptr);
+    mciSendStringW(L"stop sh_alert", nullptr, 0, nullptr);
+    mciSendStringW(L"close sh_alert", nullptr, 0, nullptr);
     m_open = false;
-    m_playing = false;
 }
 
 } // namespace game
-
-

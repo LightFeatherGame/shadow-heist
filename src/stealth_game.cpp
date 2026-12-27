@@ -1,5 +1,6 @@
 ﻿#include "stealth_game.h"
 #include <chrono>
+#include <algorithm>
 
 using namespace lightfeather;
 namespace tmg = game::Timing;
@@ -20,7 +21,6 @@ void StealthGame::Initialize(Engine& engine) {
     engine.GetInput().LoadBindings(game::Files::kBindings);
     engine.SetLowLatency(m_lowLatency);
     engine.SetVSync(m_vsync);
-    ApplyAudioSettings();
 
     m_screen = Screen::Splash;
     m_splashTimer = 0.0f;
@@ -68,7 +68,6 @@ void StealthGame::Update(float dt, Input& input) {
         if (m_config.ReloadIfChanged(game::Files::kConfigText)) {
             ApplyConfigValues();
             ApplyInputSettings(input);
-            ApplyAudioSettings();
             if (m_engine) { m_engine->SetVSync(m_vsync); m_engine->SetLowLatency(m_lowLatency); }
         }
     }
@@ -89,6 +88,15 @@ void StealthGame::Update(float dt, Input& input) {
     m_navAccept = input.ActionPressed(game::Aid(GameAction::Confirm));
     m_navCancel = input.ActionPressed(game::Aid(GameAction::Cancel));
 
+    // Music crossfade: ALERT rises when guards notice the player.
+    float alertTarget = 0.0f;
+    if (m_screen == Screen::Playing || m_screen == Screen::Paused || m_screen == Screen::GameOver) {
+        for (const auto& g : m_guards) {
+            if (g.state == GuardState::Alert) { alertTarget = 1.0f; break; }
+            if (g.state == GuardState::Suspicious) alertTarget = (std::max)(alertTarget, 0.65f);
+        }
+    }
+    m_audio.Update(dt, alertTarget);
     switch (m_screen) {
     case Screen::Splash:
         m_splashTimer += dt;
@@ -135,6 +143,15 @@ void StealthGame::Render(Renderer& renderer) {
     EnsureUi(renderer);
     renderer.BeginFrame(game::Colors::kBg);
 
+    // Music crossfade: ALERT rises when guards notice the player.
+    float alertTarget = 0.0f;
+    if (m_screen == Screen::Playing || m_screen == Screen::Paused || m_screen == Screen::GameOver) {
+        for (const auto& g : m_guards) {
+            if (g.state == GuardState::Alert) { alertTarget = 1.0f; break; }
+            if (g.state == GuardState::Suspicious) alertTarget = (std::max)(alertTarget, 0.65f);
+        }
+    }
+    m_audio.Update(dt, alertTarget);
     switch (m_screen) {
     case Screen::Splash:
         RenderSplash(renderer);

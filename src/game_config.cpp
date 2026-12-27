@@ -197,25 +197,29 @@ void StealthGame::ApplyInputSettings(Input& input) {
     input.SetSettings(s);
 }
 
+static bool FileExistsW(const wchar_t* p) {
+    return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
+}
+
 void StealthGame::ApplyAudioSettings() {
-    m_audio.SetVolume(m_musicVolume);
-    if (m_musicEnabled) {
-        if (!m_audio.IsOpen()) {
-            // Try common relative locations (run from project root or from build/).
-            const wchar_t* candidates[] = {
-                L"assets\\music.mp3",
-                L"..\\assets\\music.mp3",
-                L"..\\..\\assets\\music.mp3"
-            };
-            for (const wchar_t* p : candidates) {
-                if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
-                    if (m_audio.Open(p)) break;
-                }
-            }
+    m_audio.SetEnabled(m_musicEnabled);
+    m_audio.SetMasterVolume(m_musicVolume);
+    if (!m_audio.IsOpen()) {
+        const wchar_t* stealthCandidates[] = {
+            L"assets\\stealth.m4a", L"..\\assets\\stealth.m4a", L"..\\..\\assets\\stealth.m4a",
+            L"assets\\music.mp3",   L"..\\assets\\music.mp3"
+        };
+        const wchar_t* alertCandidates[] = {
+            L"assets\\alert.m4a", L"..\\assets\\alert.m4a", L"..\\..\\assets\\alert.m4a"
+        };
+        std::wstring stealthPath;
+        std::wstring alertPath;
+        for (const wchar_t* p : stealthCandidates) { if (FileExistsW(p)) { stealthPath = p; break; } }
+        for (const wchar_t* p : alertCandidates) { if (FileExistsW(p)) { alertPath = p; break; } }
+        if (!stealthPath.empty()) {
+            if (alertPath.empty()) alertPath = stealthPath;
+            m_audio.Open(stealthPath, alertPath);
         }
-        if (m_audio.IsOpen() && !m_audio.IsPlaying()) m_audio.PlayLoop();
-    } else {
-        if (m_audio.IsPlaying()) m_audio.Stop();
     }
 }
 
@@ -281,6 +285,9 @@ void StealthGame::EnsureUi(Renderer& renderer) {
     theme.fontHeight = 18;
     m_ui = std::make_unique<ui::Ui>(m_engine->GetInput(), *m_canvas, theme);
 }
+
+
+
 
 
 
