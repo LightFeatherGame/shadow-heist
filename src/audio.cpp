@@ -12,7 +12,10 @@ float Clamp01(float v) { return (std::max)(0.0f, (std::min)(1.0f, v)); }
 }
 
 bool Audio::OpenAlias(const std::wstring& path, const std::wstring& alias) {
-    std::wstring cmd = L"open " + Quote(path) + L" type mpegvideo alias " + alias;
+    // WAV plays best as waveaudio; mp3/m4a as mpegvideo. Try both.
+    const bool isWav = (path.size() >= 4 && (path.rfind(L".wav") == path.size() - 4 || path.rfind(L".WAV") == path.size() - 4));
+    std::wstring type = isWav ? L"waveaudio" : L"mpegvideo";
+    std::wstring cmd = L"open " + Quote(path) + L" type " + type + L" alias " + alias;
     MCIERROR err = mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
     if (err != 0) {
         cmd = L"open " + Quote(path) + L" alias " + alias;
@@ -97,3 +100,4 @@ void Audio::Shutdown() {
 }
 
 } // namespace game
+

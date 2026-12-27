@@ -119,6 +119,7 @@ void StealthGame::Update(float dt, Input& input) {
     case Screen::Playing:
         if (m_navCancel && !m_capturingRebind) {
             m_screen = Screen::Paused;
+            m_navCancel = false;
             StopVibration(input);
             break;
         }
@@ -130,7 +131,10 @@ void StealthGame::Update(float dt, Input& input) {
         // if UpdatePlaying triggered game over/victory, screen changed
         break;
     case Screen::Paused:
-        // handled in RenderPause
+        if (m_navCancel) {
+            m_screen = Screen::Playing;
+            m_navCancel = false;
+        }
         break;
     case Screen::GameOver:
     case Screen::Victory:
@@ -183,6 +187,8 @@ void StealthGame::Render(Renderer& renderer) {
 
     renderer.EndFrame();
 }
+
+
 
 
 

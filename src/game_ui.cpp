@@ -294,7 +294,7 @@ void StealthGame::RenderPause(Renderer& renderer) {
     std::snprintf(stats, sizeof(stats), txt::kPauseStats, m_gold, m_floor, m_hp);
     m_ui->LabelDim(stats, ui::Align::Center);
     m_ui->Spacing(10.0f);
-    if (m_ui->Button(txt::kResume, ui::Align::Center) || m_navCancel) {
+    if (m_ui->Button(txt::kResume, ui::Align::Center)) {
         m_screen = Screen::Playing;
     }
     if (m_ui->Button(txt::kRestart, ui::Align::Center)) {
@@ -342,5 +342,6 @@ void StealthGame::RenderGameOver(Renderer& renderer) {
 void StealthGame::RenderVictory(Renderer& renderer) {
     RenderEndScreen(renderer, txt::kVictory, 6.5f, col::kExit, txt::kWinStatus, col::kGold);
 }
+
 
 

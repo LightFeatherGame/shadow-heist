@@ -206,10 +206,12 @@ void StealthGame::ApplyAudioSettings() {
     m_audio.SetMasterVolume(m_musicVolume);
     if (!m_audio.IsOpen()) {
         const wchar_t* stealthCandidates[] = {
+            L"assets\\stealth.wav", L"..\\assets\\stealth.wav", L"..\\..\\assets\\stealth.wav",
             L"assets\\stealth.m4a", L"..\\assets\\stealth.m4a", L"..\\..\\assets\\stealth.m4a",
             L"assets\\music.mp3",   L"..\\assets\\music.mp3"
         };
         const wchar_t* alertCandidates[] = {
+            L"assets\\alert.wav", L"..\\assets\\alert.wav", L"..\\..\\assets\\alert.wav",
             L"assets\\alert.m4a", L"..\\assets\\alert.m4a", L"..\\..\\assets\\alert.m4a"
         };
         std::wstring stealthPath;
@@ -285,6 +287,7 @@ void StealthGame::EnsureUi(Renderer& renderer) {
     theme.fontHeight = 18;
     m_ui = std::make_unique<ui::Ui>(m_engine->GetInput(), *m_canvas, theme);
 }
+
 
 
 
