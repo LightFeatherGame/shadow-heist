@@ -46,6 +46,7 @@ void StealthGame::DrawNumber(Renderer& renderer, int value, float x, float y,
 
 void StealthGame::DrawBigText(Renderer& renderer, const char* text, float cx, float cy,
                               float blockSize, const Color& color) {
+    (void)renderer;
     int px = static_cast<int>(blockSize * lay::kBlockToPixelRatio);
     px = (std::max)(lay::kFontMinHeight, (std::min)(lay::kFontMaxHeight, px));
     ui::Font& font = FontForHeight(px);
@@ -155,8 +156,8 @@ void StealthGame::RenderSettings(Renderer& renderer) {
     m_ui->BeginFrame(MakeNavState());
     const float panelW = 560.0f;
     const float panelX = m_width * 0.5f - panelW * 0.5f;
-    const float panelY = 170.0f;
-    m_ui->Panel(panelX - 16.0f, panelY - 20.0f, panelW + 32.0f, 390.0f);
+    const float panelY = 178.0f;
+    m_ui->Panel(panelX - 16.0f, panelY - 20.0f, panelW + 32.0f, 450.0f);
     m_ui->BeginColumn(panelX, panelY, panelW);
 
     m_ui->Tabs(game::kSettingsTabs, 2, m_settingsTab);
@@ -213,6 +214,8 @@ void StealthGame::RenderControls(Renderer& renderer) {
     DrawGlowText(renderer, txt::kControls, m_width * 0.5f, 85.0f, 6.0f, col::kTitle);
 
     EnsureUi(renderer);
+    // While capturing a new binding, the controls underneath must not react to input.
+    m_ui->SetEnabled(!m_capturingRebind);
     m_ui->BeginFrame(MakeNavState());
     const float panelW = 620.0f;
     const float panelX = m_width * 0.5f - panelW * 0.5f;
@@ -235,6 +238,9 @@ void StealthGame::RenderControls(Renderer& renderer) {
         if (m_ui->Button(label, ui::Align::Left)) {
             m_capturingRebind = true;
             m_rebindAction = game::Aid(row.action);
+            // Discard buffered events (the click/Enter that activated this row),
+            // so capture starts from the next key/mouse/gamepad press.
+            input.ClearEvents();
         }
     }
 
@@ -249,6 +255,7 @@ void StealthGame::RenderControls(Renderer& renderer) {
         m_screen = Screen::Menu;
     }
     m_ui->EndFrame();
+    m_ui->SetEnabled(true);
 
     if (m_capturingRebind) {
         // overlay

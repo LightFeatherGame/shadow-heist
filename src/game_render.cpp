@@ -9,7 +9,6 @@ namespace col = game::Colors;
 
 static float Len2(Vec2 v) { return std::sqrt(v.x*v.x + v.y*v.y); }
 static Vec2 Norm2(Vec2 v) { float l = Len2(v); return l > 0.0001f ? Vec2{v.x/l, v.y/l} : Vec2{0,0}; }
-static float Dot2(Vec2 a, Vec2 b) { return a.x*b.x + a.y*b.y; }
 
 Vec2 StealthGame::WorldToScreen(const Vec2& world, float ox, float oy, float ts) const {
     return { ox + world.x * ts, oy + world.y * ts };

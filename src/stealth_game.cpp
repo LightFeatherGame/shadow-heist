@@ -16,6 +16,7 @@ void StealthGame::Initialize(Engine& engine) {
     m_rng.seed(seed);
 
     LoadConfig();
+    ApplyAudioSettings();
     game::SetupBindings(engine.GetInput());
     ApplyInputSettings(engine.GetInput());
     engine.GetInput().LoadBindings(game::Files::kBindings);
@@ -44,6 +45,15 @@ void StealthGame::Update(float dt, Input& input) {
 
     SyncInputContext(input);
 
+    // Reset menu focus when the active screen changes.
+    auto syncScreenFocus = [&]() {
+        if (m_screen != m_lastScreen) {
+            m_lastScreen = m_screen;
+            if (m_ui) m_ui->SetFocus(0);
+        }
+    };
+    syncScreenFocus();
+
     // vibration timer
     if (m_vibrationTimer > 0.0f) {
         m_vibrationTimer -= dt;
@@ -67,6 +77,7 @@ void StealthGame::Update(float dt, Input& input) {
         m_configCheckTimer = 0.0f;
         if (m_config.ReloadIfChanged(game::Files::kConfigText)) {
             ApplyConfigValues();
+            ApplyAudioSettings();
             ApplyInputSettings(input);
             if (m_engine) { m_engine->SetVSync(m_vsync); m_engine->SetLowLatency(m_lowLatency); }
         }
@@ -123,10 +134,6 @@ void StealthGame::Update(float dt, Input& input) {
             StopVibration(input);
             break;
         }
-        if (m_floorIntroTimer > 0.0f) {
-            m_floorIntroTimer -= dt;
-            // allow movement during intro? let's allow
-        }
         UpdatePlaying(dt, input);
         // if UpdatePlaying triggered game over/victory, screen changed
         break;
@@ -141,21 +148,13 @@ void StealthGame::Update(float dt, Input& input) {
         // handled in RenderEndScreen
         break;
     }
+    syncScreenFocus();
 }
 
 void StealthGame::Render(Renderer& renderer) {
     EnsureUi(renderer);
     renderer.BeginFrame(game::Colors::kBg);
 
-    // Music crossfade: ALERT rises when guards notice the player.
-    float alertTarget = 0.0f;
-    if (m_screen == Screen::Playing || m_screen == Screen::Paused || m_screen == Screen::GameOver) {
-        for (const auto& g : m_guards) {
-            if (g.state == GuardState::Alert) { alertTarget = 1.0f; break; }
-            if (g.state == GuardState::Suspicious) alertTarget = (std::max)(alertTarget, 0.65f);
-        }
-    }
-    m_audio.Update(dt, alertTarget);
     switch (m_screen) {
     case Screen::Splash:
         RenderSplash(renderer);

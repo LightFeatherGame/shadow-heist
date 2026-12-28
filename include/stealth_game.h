@@ -14,6 +14,7 @@
 struct Guard {
     lightfeather::Vec2 pos{};
     lightfeather::Vec2 facing{ 1.0f, 0.0f };
+    lightfeather::Vec2 lastKnownPos{};
     std::vector<lightfeather::Vec2> patrol; // tile-center waypoints
     int waypoint = 0;
     GuardState state = GuardState::Patrol;
@@ -126,6 +127,7 @@ private:
     int m_width = 1280;
     int m_height = 720;
     Screen m_screen = Screen::Splash;
+    Screen m_lastScreen = Screen::Splash;
 
     // Map
     std::vector<Tile> m_map;

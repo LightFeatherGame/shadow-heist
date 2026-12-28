@@ -26,7 +26,10 @@ bool Audio::OpenAlias(const std::wstring& path, const std::wstring& alias) {
 }
 
 void Audio::SetAliasVolume(const std::wstring& alias, float volume01) {
-    int v = static_cast<int>(Clamp01(volume01) * 1000.0f);
+    const int v = static_cast<int>(Clamp01(volume01) * 1000.0f);
+    int& cache = (alias == L"sh_stealth") ? m_stealthVolCmd : m_alertVolCmd;
+    if (cache == v) return; // avoid flooding MCI with identical commands every frame
+    cache = v;
     std::wstring cmd = L"setaudio " + alias + L" volume to " + std::to_wstring(v);
     mciSendStringW(cmd.c_str(), nullptr, 0, nullptr);
 }
@@ -43,6 +46,8 @@ void Audio::StopAlias(const std::wstring& alias) {
 
 bool Audio::Open(const std::wstring& stealthPath, const std::wstring& alertPath) {
     Shutdown();
+    m_stealthVolCmd = -1;
+    m_alertVolCmd = -1;
     bool okStealth = OpenAlias(stealthPath, L"sh_stealth");
     bool okAlert = OpenAlias(alertPath, L"sh_alert");
     m_open = okStealth || okAlert;
@@ -97,6 +102,8 @@ void Audio::Shutdown() {
     mciSendStringW(L"stop sh_alert", nullptr, 0, nullptr);
     mciSendStringW(L"close sh_alert", nullptr, 0, nullptr);
     m_open = false;
+    m_stealthVolCmd = -1;
+    m_alertVolCmd = -1;
 }
 
 } // namespace game

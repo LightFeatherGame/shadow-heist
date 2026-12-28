@@ -233,6 +233,7 @@ void StealthGame::GenerateMap() {
         if (g.patrol.empty()) g.patrol.push_back(g.pos);
         g.waypoint = 0;
         g.facing = { 1.0f, 0.0f };
+        g.lastKnownPos = g.pos;
         g.state = GuardState::Patrol;
         g.suspicion = 0.0f;
         g.loseSight = 0.0f;
@@ -415,6 +416,7 @@ void StealthGame::UpdateGuards(float dt) {
                     if (detection > 0.18f) canSee = true;
                     // build suspicion
                     if (canSee) {
+                        g.lastKnownPos = m_playerPos;
                         g.suspicion += dt * rul::kSuspicionBuildMul * detection * (1.0f / (std::max)(0.1f, preset.suspicionTime));
                         g.loseSight = preset.loseSightTime;
                         if (g.state == GuardState::Patrol) g.state = GuardState::Suspicious;
@@ -449,10 +451,10 @@ void StealthGame::UpdateGuards(float dt) {
         Vec2 target = g.pos;
         float speed = preset.guardSpeed;
         if (g.state == GuardState::Alert) {
-            target = m_playerPos;
+            target = g.lastKnownPos; // chase the player's last seen position
             speed *= preset.alertSpeedMul;
         } else if (g.state == GuardState::Suspicious) {
-            target = m_playerPos; // look/investigate toward player last seen
+            target = g.lastKnownPos; // investigate where the player was last seen
             speed *= 0.75f;
         } else {
             // patrol
@@ -490,8 +492,10 @@ void StealthGame::UpdateGuards(float dt) {
         Vec2 toP = m_playerPos - g.pos;
         if (Len2(toP) < catchDist) {
             DamagePlayer(rul::kCatchDamage);
-            // knock guard back a bit
-            g.pos = g.pos - Norm2(toP) * 0.8f;
+            // Knock the guard back a bit, but never through walls.
+            const Vec2 kb = g.pos - Norm2(toP) * 0.8f;
+            if (CanWalk(kb.x, kb.y, rul::kGuardRadius)) g.pos = kb;
+            g.lastKnownPos = m_playerPos;
             g.suspicion = 0.6f;
             g.state = GuardState::Suspicious;
             g.loseSight = 1.0f;

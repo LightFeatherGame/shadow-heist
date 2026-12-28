@@ -28,6 +28,8 @@ private:
     float m_masterVolume = 0.7f;
     float m_alertMix = 0.0f;      // current mix 0..1
     float m_fadeSpeed = 1.8f;     // mix units per second (smooth)
+    int m_stealthVolCmd = -1;     // last volume sent to MCI (0..1000)
+    int m_alertVolCmd = -1;
 };
 
 } // namespace game

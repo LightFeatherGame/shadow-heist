@@ -67,20 +67,25 @@ void SetupBindings(Input& input) {
     menu.Bind(Aid(GameAction::Confirm),   GamepadButton::A);
     menu.Bind(Aid(GameAction::Cancel),    VK_ESCAPE);
     menu.Bind(Aid(GameAction::Cancel),    GamepadButton::B);
+    menu.Bind(Aid(GameAction::Cancel),    GamepadButton::Start);
 
     auto& play = input.AddContext("gameplay");
     play.Bind(Aid(GameAction::MoveUp),    VK_UP);
     play.Bind(Aid(GameAction::MoveUp),    'W');
     play.Bind(Aid(GameAction::MoveUp),    GamepadButton::DPadUp);
+    play.BindAxis(Aid(GameAction::MoveUp), GamepadAxis::LeftY, Bindings::kMenuStickThreshold, -1.0f);
     play.Bind(Aid(GameAction::MoveDown),  VK_DOWN);
     play.Bind(Aid(GameAction::MoveDown),  'S');
     play.Bind(Aid(GameAction::MoveDown),  GamepadButton::DPadDown);
+    play.BindAxis(Aid(GameAction::MoveDown), GamepadAxis::LeftY, Bindings::kMenuStickThreshold, 1.0f);
     play.Bind(Aid(GameAction::MoveLeft),  VK_LEFT);
     play.Bind(Aid(GameAction::MoveLeft),  'A');
     play.Bind(Aid(GameAction::MoveLeft),  GamepadButton::DPadLeft);
+    play.BindAxis(Aid(GameAction::MoveLeft), GamepadAxis::LeftX, Bindings::kMenuStickThreshold, -1.0f);
     play.Bind(Aid(GameAction::MoveRight), VK_RIGHT);
     play.Bind(Aid(GameAction::MoveRight), 'D');
     play.Bind(Aid(GameAction::MoveRight), GamepadButton::DPadRight);
+    play.BindAxis(Aid(GameAction::MoveRight), GamepadAxis::LeftX, Bindings::kMenuStickThreshold, 1.0f);
     play.Bind(Aid(GameAction::Sneak),     VK_SHIFT);
     play.Bind(Aid(GameAction::Sneak),     GamepadButton::X);
     play.Bind(Aid(GameAction::Sneak),     GamepadButton::LeftShoulder);
