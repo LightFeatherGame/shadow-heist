@@ -1,6 +1,7 @@
 ﻿#include "stealth_game.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <cmath>
 
 using namespace lightfeather;
@@ -67,41 +68,127 @@ void StealthGame::RenderHUD(Renderer& renderer) {
     renderer.DrawRect(0.0f, 0.0f, static_cast<float>(m_width), hudH, col::kHudBar);
     renderer.DrawRect(0.0f, hudH - 2.0f, static_cast<float>(m_width), 2.0f, col::kUiAccent);
 
-    const float yLabel = 6.0f;
-    const float yValue = 20.0f;
-    DrawTextAt(renderer, txt::kFloorLabel, lay::kHudPadX, yLabel, 12, col::kHudDim);
-    char floorBuf[32];
-    std::snprintf(floorBuf, sizeof(floorBuf), "%d / %d", m_floor, m_maxFloors);
-    DrawTextAt(renderer, floorBuf, lay::kHudPadX, yValue, 18, col::kHudText);
+    const float yLabel = 5.0f;
+    const float yValue = 19.0f;
+    const auto& bd = game::BiomeDefs(m_biome);
 
-    DrawTextAt(renderer, txt::kGoldLabel, lay::kHudPadX + 140.0f, yLabel, 12, col::kHudDim);
+    // Floor + biome
+    DrawTextAt(renderer, txt::kFloorLabel, lay::kHudPadX, yLabel, 11, col::kHudDim);
+    char floorBuf[48];
+    std::snprintf(floorBuf, sizeof(floorBuf), "%d/%d %s", m_floor, m_maxFloors, bd.name);
+    DrawTextAt(renderer, floorBuf, lay::kHudPadX, yValue, 16, col::kHudText);
+
+    // Gold
+    const float xGold = 176.0f;
+    DrawTextAt(renderer, txt::kGoldLabel, xGold, yLabel, 11, col::kHudDim);
     char goldBuf[32];
     std::snprintf(goldBuf, sizeof(goldBuf), "%d", m_gold);
-    DrawTextAt(renderer, goldBuf, lay::kHudPadX + 140.0f, yValue, 18, col::kGold);
+    DrawTextAt(renderer, goldBuf, xGold, yValue, 16, col::kGold);
 
-    DrawTextAt(renderer, txt::kHpLabel, lay::kHudPadX + 260.0f, yLabel, 12, col::kHudDim);
-    // hearts/blocks
+    // HP
+    const float xHp = 250.0f;
+    DrawTextAt(renderer, txt::kHpLabel, xHp, yLabel, 11, col::kHudDim);
     for (int i = 0; i < m_maxHp; ++i) {
         Color c = (i < m_hp) ? col::kHpFull : col::kHpEmpty;
-        renderer.DrawRect(lay::kHudPadX + 260.0f + i * 18.0f, yValue + 2.0f, 14.0f, 14.0f, c);
+        renderer.DrawRect(xHp + i * 15.0f, yValue + 2.0f, 11.0f, 12.0f, c);
     }
 
-    // stealth status
-    const char* status = m_playerHidden ? txt::kHiddenLabel : txt::kSeenLabel;
-    Color statusColor = m_playerHidden ? col::kMedkit : col::kHudWarn;
-    DrawTextAt(renderer, status, lay::kHudPadX + 420.0f, yValue, 16, statusColor);
-
-    // alert indicator (max guard state)
+    // Detection meter (max guard suspicion + worst state colour)
+    float maxSus = 0.0f;
     int worst = 0;
-    for (const auto& g : m_guards) worst = (std::max)(worst, static_cast<int>(g.state));
-    if (worst == 2) {
-        DrawTextAt(renderer, txt::kAlertLabel, lay::kHudPadX + 520.0f, yValue, 16, col::kGuardAlert);
-    } else if (worst == 1) {
-        DrawTextAt(renderer, "SUSPICIOUS", lay::kHudPadX + 520.0f, yValue, 16, col::kGuardSus);
+    for (const auto& g : m_guards) {
+        if (g.suspicion > maxSus) maxSus = g.suspicion;
+        worst = (std::max)(worst, static_cast<int>(g.state));
+    }
+    const float xDet = 348.0f;
+    const float barW = 124.0f;
+    Color detCol = col::kDetHidden;
+    const char* detLabel = txt::kHiddenLabel;
+    if (worst >= static_cast<int>(GuardState::Alert)) { detCol = col::kDetAlert; detLabel = txt::kChaseLabel; }
+    else if (worst == static_cast<int>(GuardState::Searching)) { detCol = col::kDetSearch; detLabel = txt::kSearchingLabel; }
+    else if (worst == static_cast<int>(GuardState::Suspicious)) { detCol = col::kDetNotice; detLabel = txt::kNoticedLabel; }
+    else if (!m_playerHidden) { detCol = col::kDetInLight; detLabel = txt::kInLightLabel; }
+    DrawTextAt(renderer, txt::kDetectionLabel, xDet, yLabel, 11, col::kHudDim);
+    renderer.DrawRect(xDet, yValue + 4.0f, barW, 9.0f, Color{ 0.12f, 0.14f, 0.18f, 1.0f });
+    renderer.DrawRect(xDet, yValue + 4.0f, barW * ClampF(maxSus, 0.0f, 1.0f), 9.0f, detCol);
+    DrawTextAt(renderer, detLabel, xDet + barW + 8.0f, yValue, 13, detCol);
+
+    // Stones
+    const float xStones = 600.0f;
+    DrawTextAt(renderer, txt::kStonesLabel, xStones, yLabel, 11, col::kHudDim);
+    char stBuf[32];
+    std::snprintf(stBuf, sizeof(stBuf), "x%d", m_stones);
+    DrawTextAt(renderer, stBuf, xStones, yValue, 16, col::kStone);
+
+    // Key
+    const float xKey = 678.0f;
+    DrawTextAt(renderer, txt::kKeyLabel, xKey, yLabel, 11, col::kHudDim);
+    Color keyCol = col::kHudDim;
+    const char* keyStr = txt::kKeyNotNeeded;
+    if (m_needKey) {
+        if (m_hasKey) { keyStr = txt::kKeyHave; keyCol = col::kKey; }
+        else { keyStr = txt::kKeyNeeded; keyCol = col::kLockedExit; }
+    }
+    DrawTextAt(renderer, keyStr, xKey, yValue, 14, keyCol);
+
+    // Right hint
+    const char* hint = "SHIFT SNEAK  Q THROW  E USE  ESC PAUSE";
+    float hw = FontForHeight(11).Measure(hint);
+    DrawTextAt(renderer, hint, static_cast<float>(m_width) - hw - 14.0f, yValue + 2.0f, 11, col::kHudDim);
+
+    // Objective panel in the left margin under the HUD.
+    const float px = 14.0f;
+    float py = hudH + 14.0f;
+    renderer.DrawRect(px - 5.0f, py - 8.0f, 190.0f, 136.0f, Color{ 0.02f, 0.03f, 0.05f, 0.74f });
+    DrawTextAt(renderer, txt::kObjectiveLabel, px, py, 11, col::kHudDim);
+    py += 15.0f;
+    DrawTextAt(renderer, ObjectiveTitle(), px, py, 14, col::kHudAccent);
+    py += 18.0f;
+    if (m_objective == Objective::StealRelic) {
+        DrawTextAt(renderer, m_relic.taken ? "RELIC: TAKEN" : "RELIC: NOT TAKEN", px, py, 12,
+                   m_relic.taken ? col::kRelic : col::kHudDim);
+        py += 15.0f;
+    } else if (m_objective == Objective::Rescue) {
+        DrawTextAt(renderer, m_npc.freed ? "PRISONER: FREED" : "PRISONER: TIED", px, py, 12,
+                   m_npc.freed ? col::kNpcBody : col::kHudDim);
+        py += 15.0f;
+    } else if (m_objective == Objective::Ghost) {
+        DrawTextAt(renderer, m_floorDetected ? "GHOST: FAILED" : "GHOST: CLEAN", px, py, 12,
+                   m_floorDetected ? col::kLockedExit : col::kDetHidden);
+        py += 15.0f;
+    }
+    if (m_needKey) {
+        DrawTextAt(renderer, m_hasKey ? "KEY: STOLEN" : "KEY: LOCKED", px, py, 12,
+                   m_hasKey ? col::kKey : col::kLockedExit);
+        py += 15.0f;
+    }
+    if (m_alarmActive) {
+        char al[48];
+        std::snprintf(al, sizeof(al), "ALARM %.1fs", (std::max)(0.0f, m_alarmTimer));
+        DrawTextAt(renderer, al, px, py, 12, col::kAlarm);
+        py += 15.0f;
+    } else if (m_alarmStrikes > 0) {
+        char al[48];
+        std::snprintf(al, sizeof(al), "ALARM STRIKES %d", m_alarmStrikes);
+        DrawTextAt(renderer, al, px, py, 12, col::kHudWarn);
+        py += 15.0f;
+    }
+    py += 2.0f;
+    DrawTextAt(renderer, txt::kMutatorsLabel, px, py, 10, col::kHudDim);
+    py += 13.0f;
+    for (int i = 0; i < static_cast<int>(Mutator::Count); ++i) {
+        if (!HasMutator(static_cast<Mutator>(i))) continue;
+        DrawTextAt(renderer, kMutatorDefs[i].name, px, py, 11, col::kHudWarn);
+        py += 13.0f;
     }
 
-    // controls hint right side
-    DrawTextAt(renderer, txt::kSneakHint, static_cast<float>(m_width) - 520.0f, yValue, 12, col::kHudDim);
+    // Context hint (locked exit, no stones, pickpocket, ...)
+    if (m_hintTimer > 0.0f && !m_hintText.empty()) {
+        float w = FontForHeight(16).Measure(m_hintText.c_str());
+        float a = ClampF(m_hintTimer / 0.4f, 0.0f, 1.0f);
+        Color hc = col::kHudText; hc.a = a;
+        DrawTextAt(renderer, m_hintText.c_str(), (static_cast<float>(m_width) - w) * 0.5f, hudH + 12.0f, 16, hc);
+    }
 }
 
 void StealthGame::RenderSplash(Renderer& renderer) {
@@ -125,8 +212,8 @@ void StealthGame::RenderMenu(Renderer& renderer) {
     m_ui->BeginFrame(MakeNavState());
     const float panelW = 420.0f;
     const float panelX = m_width * 0.5f - panelW * 0.5f;
-    const float panelY = 250.0f;
-    m_ui->Panel(panelX - 20.0f, panelY - 24.0f, panelW + 40.0f, 260.0f);
+    const float panelY = 236.0f;
+    m_ui->Panel(panelX - 20.0f, panelY - 24.0f, panelW + 40.0f, 304.0f);
     m_ui->BeginColumn(panelX, panelY, panelW);
 
     if (m_ui->Button(txt::kStartRun)) {
@@ -138,6 +225,9 @@ void StealthGame::RenderMenu(Renderer& renderer) {
     }
     if (m_ui->Button(txt::kControls)) {
         m_screen = Screen::Controls;
+    }
+    if (m_ui->Button(txt::kArmory)) {
+        m_screen = Screen::Armory;
     }
     if (m_ui->Button(txt::kExit)) {
         m_wantsQuit = true;
@@ -219,8 +309,8 @@ void StealthGame::RenderControls(Renderer& renderer) {
     m_ui->BeginFrame(MakeNavState());
     const float panelW = 620.0f;
     const float panelX = m_width * 0.5f - panelW * 0.5f;
-    const float panelY = 150.0f;
-    m_ui->Panel(panelX - 16.0f, panelY - 20.0f, panelW + 32.0f, 430.0f);
+    const float panelY = 132.0f;
+    m_ui->Panel(panelX - 16.0f, panelY - 20.0f, panelW + 32.0f, 492.0f);
     m_ui->BeginColumn(panelX, panelY, panelW);
 
     Input& input = m_engine->GetInput();
@@ -287,6 +377,53 @@ void StealthGame::RenderControls(Renderer& renderer) {
     DrawTextAt(renderer, txt::kControlsHint, m_width * 0.5f - 140.0f, (float)m_height - 52.0f, 14, col::kHudDim);
 }
 
+void StealthGame::RenderArmory(Renderer& renderer) {
+    renderer.DrawRect(0, 0, (float)m_width, (float)m_height, Color{ 0.03f, 0.04f, 0.07f, 1.0f });
+    DrawGlowText(renderer, txt::kArmory, m_width * 0.5f, 72.0f, 6.0f, col::kTitle);
+    DrawTextAt(renderer, txt::kArmorySub, m_width * 0.5f - 190.0f, 116.0f, 14, col::kHudDim);
+    char bank[128];
+    std::snprintf(bank, sizeof(bank), "BANKED GOLD: %d    RUNS: %d", m_metaGold, m_runs);
+    DrawTextAt(renderer, bank, m_width * 0.5f - 140.0f, 140.0f, 16, col::kGold);
+
+    EnsureUi(renderer);
+    m_ui->BeginFrame(MakeNavState());
+    const float panelW = 640.0f;
+    const float panelX = m_width * 0.5f - panelW * 0.5f;
+    const float panelY = 180.0f;
+    m_ui->Panel(panelX - 16.0f, panelY - 16.0f, panelW + 32.0f, 430.0f);
+    m_ui->BeginColumn(panelX, panelY, panelW);
+    for (int i = 0; i < static_cast<int>(Gadget::Count); ++i) {
+        const auto& gd = kGadgetDefs[i];
+        bool unlocked = (m_unlockedGadgets & (1u << static_cast<unsigned>(i))) != 0;
+        bool selected = (m_selectedGadget == i);
+        char label[180];
+        if (selected) std::snprintf(label, sizeof(label), "%s  [EQUIPPED - ENTER TO UNEQUIP]", gd.name);
+        else if (unlocked) std::snprintf(label, sizeof(label), "%s  [EQUIP]", gd.name);
+        else std::snprintf(label, sizeof(label), "%s  - BUY %d GOLD", gd.name, gd.cost);
+        if (m_ui->Button(label)) {
+            if (unlocked) {
+                m_selectedGadget = selected ? -1 : i;
+                RequestConfigSave();
+            } else if (m_metaGold >= gd.cost) {
+                m_metaGold -= gd.cost;
+                m_unlockedGadgets |= (1u << static_cast<unsigned>(i));
+                m_selectedGadget = i;
+                RequestConfigSave();
+                SaveConfig();
+            }
+        }
+        m_ui->LabelDim(gd.desc);
+    }
+    m_ui->Spacing(6.0f);
+    m_ui->Separator();
+    if (m_ui->Button(txt::kBack) || m_navCancel) {
+        m_screen = Screen::Menu;
+    }
+    m_ui->EndFrame();
+
+    DrawTextAt(renderer, txt::kArmoryHint, m_width * 0.5f - 110.0f, (float)m_height - 52.0f, 14, col::kHudDim);
+}
+
 void StealthGame::RenderPause(Renderer& renderer) {
     RenderWorld(renderer);
     RenderHUD(renderer);
@@ -295,11 +432,27 @@ void StealthGame::RenderPause(Renderer& renderer) {
 
     EnsureUi(renderer);
     m_ui->BeginFrame(MakeNavState());
-    m_ui->BeginModal(440.0f, 300.0f);
+    m_ui->BeginModal(480.0f, 360.0f);
     m_ui->Label(txt::kPaused, ui::Align::Center);
     char stats[96];
     std::snprintf(stats, sizeof(stats), txt::kPauseStats, m_gold, m_floor, m_hp);
     m_ui->LabelDim(stats, ui::Align::Center);
+    char objBuf[160];
+    const char* keyTxt = !m_needKey ? "" : (m_hasKey ? " | KEY OK" : " | KEY LOCKED");
+    std::snprintf(objBuf, sizeof(objBuf), "OBJ: %s%s", ObjectiveTitle(), keyTxt);
+    m_ui->LabelDim(objBuf, ui::Align::Center);
+    char mutBuf[192];
+    mutBuf[0] = '\0';
+    for (int i = 0; i < static_cast<int>(Mutator::Count); ++i) {
+        if (!HasMutator(static_cast<Mutator>(i))) continue;
+        if (mutBuf[0] != '\0') std::snprintf(mutBuf + std::strlen(mutBuf), sizeof(mutBuf) - std::strlen(mutBuf), ", ");
+        std::snprintf(mutBuf + std::strlen(mutBuf), sizeof(mutBuf) - std::strlen(mutBuf), "%s", kMutatorDefs[i].name);
+    }
+    if (mutBuf[0] != '\0') {
+        char mline[224];
+        std::snprintf(mline, sizeof(mline), "MUTATORS: %s", mutBuf);
+        m_ui->LabelDim(mline, ui::Align::Center);
+    }
     m_ui->Spacing(10.0f);
     if (m_ui->Button(txt::kResume, ui::Align::Center)) {
         m_screen = Screen::Playing;
@@ -320,19 +473,25 @@ void StealthGame::RenderEndScreen(Renderer& renderer, const char* title, float t
                                   const Color& scoreColor) {
     RenderWorld(renderer);
     RenderHUD(renderer);
-    renderer.DrawRect(0, 0, (float)m_width, (float)m_height, Color{0,0,0,0.62f});
-    DrawGlowText(renderer, title, m_width * 0.5f, m_height * 0.32f, titleSize, titleColor);
-    DrawTextAt(renderer, status, m_width * 0.5f - 160.0f, m_height * 0.42f, 18, col::kHudDim);
+    renderer.DrawRect(0, 0, (float)m_width, (float)m_height, Color{ 0,0,0,0.62f });
+    DrawGlowText(renderer, title, m_width * 0.5f, m_height * 0.17f, titleSize, titleColor);
+    float sw = FontForHeight(18).Measure(status);
+    DrawTextAt(renderer, status, m_width * 0.5f - sw * 0.5f, m_height * 0.255f, 18, col::kHudDim);
 
     char scoreBuf[64]; std::snprintf(scoreBuf, sizeof(scoreBuf), txt::kScoreLine, m_gold);
     char bestBuf[64];  std::snprintf(bestBuf, sizeof(bestBuf), txt::kBestLine, m_highScore);
-    DrawTextAt(renderer, scoreBuf, m_width * 0.5f - 60.0f, m_height * 0.50f, 24, scoreColor);
-    DrawTextAt(renderer, bestBuf,  m_width * 0.5f - 50.0f, m_height * 0.56f, 18, col::kHudDim);
+    char bankBuf[128]; std::snprintf(bankBuf, sizeof(bankBuf), "BANKED +%d META GOLD  (TOTAL %d)", m_lastBanked, m_metaGold);
+    float w1 = FontForHeight(24).Measure(scoreBuf);
+    float w2 = FontForHeight(18).Measure(bestBuf);
+    float w3 = FontForHeight(16).Measure(bankBuf);
+    DrawTextAt(renderer, scoreBuf, m_width * 0.5f - w1 * 0.5f, m_height * 0.305f, 24, scoreColor);
+    DrawTextAt(renderer, bestBuf, m_width * 0.5f - w2 * 0.5f, m_height * 0.350f, 18, col::kHudDim);
+    DrawTextAt(renderer, bankBuf, m_width * 0.5f - w3 * 0.5f, m_height * 0.390f, 16, col::kGold);
 
     if (m_endScreenTimer <= 0.0f) {
         EnsureUi(renderer);
         m_ui->BeginFrame(MakeNavState());
-        m_ui->BeginModal(420.0f, 180.0f);
+        m_ui->BeginModal(420.0f, 140.0f);
         if (m_ui->Button(txt::kPlayAgain, ui::Align::Center)) { NewRun(); m_screen = Screen::Playing; }
         if (m_ui->Button(txt::kQuitToMenu, ui::Align::Center)) { m_screen = Screen::Menu; }
         m_ui->EndModal();
@@ -341,8 +500,8 @@ void StealthGame::RenderEndScreen(Renderer& renderer, const char* title, float t
 }
 
 void StealthGame::RenderGameOver(Renderer& renderer) {
-    char status[96];
-    std::snprintf(status, sizeof(status), txt::kCaughtStatus, m_floor);
+    char status[128];
+    std::snprintf(status, sizeof(status), "THE GUARDS GOT YOU ON FLOOR %d (%s)", m_floor, game::BiomeDefs(m_biome).name);
     RenderEndScreen(renderer, txt::kGameOver, 7.5f, col::kGuardAlert, status, col::kHudText);
 }
 

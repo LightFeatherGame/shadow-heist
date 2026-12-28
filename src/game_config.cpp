@@ -36,6 +36,10 @@ DataStore MakeDefaultStore() {
     store.Set(cfg::kVibrationLevel, static_cast<int32_t>(d.vibrationLevel));
     store.Set(cfg::kHighScore, static_cast<int32_t>(0));
     store.Set(cfg::kBestFloor, static_cast<int32_t>(0));
+    store.Set(cfg::kMetaGold, static_cast<int32_t>(0));
+    store.Set(cfg::kMetaUnlocked, static_cast<int32_t>(0));
+    store.Set(cfg::kMetaSelected, static_cast<int32_t>(-1));
+    store.Set(cfg::kMetaRuns, static_cast<int32_t>(0));
     store.Set(cfg::kMetaGame, "shadow-heist");
     store.Set(cfg::kMetaVersion, lim::kConfigVersion);
     return store;
@@ -92,6 +96,9 @@ void SetupBindings(Input& input) {
     play.Bind(Aid(GameAction::Interact),  'E');
     play.Bind(Aid(GameAction::Interact),  VK_RETURN);
     play.Bind(Aid(GameAction::Interact),  GamepadButton::A);
+    play.Bind(Aid(GameAction::Throw),     'Q');
+    play.Bind(Aid(GameAction::Throw),     MouseButton::Right);
+    play.Bind(Aid(GameAction::Throw),     GamepadButton::Y);
     play.Bind(Aid(GameAction::Cancel),    VK_ESCAPE);
     play.Bind(Aid(GameAction::Cancel),    GamepadButton::B);
     play.Bind(Aid(GameAction::Cancel),    GamepadButton::Start);
@@ -170,6 +177,16 @@ void StealthGame::ApplyConfigValues() {
     m_vibrationLevel = Clamp(m_vibrationLevel, 0, game::kVibrationLevelCount - 1);
     m_highScore = (std::max)(0, static_cast<int>(m_config.GetInt32(cfg::kHighScore, 0)));
     m_bestFloor = (std::max)(0, static_cast<int>(m_config.GetInt32(cfg::kBestFloor, 0)));
+    m_metaGold = (std::max)(0, static_cast<int>(m_config.GetInt32(cfg::kMetaGold, 0)));
+    const uint32_t gadgetMask = (1u << static_cast<unsigned>(Gadget::Count)) - 1u;
+    m_unlockedGadgets = static_cast<uint32_t>(m_config.GetInt32(cfg::kMetaUnlocked, 0)) & gadgetMask;
+    int sel = static_cast<int>(m_config.GetInt32(cfg::kMetaSelected, -1));
+    if (sel < 0 || sel >= static_cast<int>(Gadget::Count) ||
+        (m_unlockedGadgets & (1u << static_cast<unsigned>(sel))) == 0) {
+        sel = -1;
+    }
+    m_selectedGadget = sel;
+    m_runs = (std::max)(0, static_cast<int>(m_config.GetInt32(cfg::kMetaRuns, 0)));
 }
 
 void StealthGame::RequestConfigSave() {
@@ -188,6 +205,10 @@ void StealthGame::SaveConfig() {
     m_config.Set(cfg::kVibrationLevel, static_cast<int32_t>(m_vibrationLevel));
     m_config.Set(cfg::kHighScore, static_cast<int32_t>(m_highScore));
     m_config.Set(cfg::kBestFloor, static_cast<int32_t>(m_bestFloor));
+    m_config.Set(cfg::kMetaGold, static_cast<int32_t>(m_metaGold));
+    m_config.Set(cfg::kMetaUnlocked, static_cast<int32_t>(m_unlockedGadgets));
+    m_config.Set(cfg::kMetaSelected, static_cast<int32_t>(m_selectedGadget));
+    m_config.Set(cfg::kMetaRuns, static_cast<int32_t>(m_runs));
     m_config.Set(cfg::kMetaGame, "shadow-heist");
     m_config.Set(cfg::kMetaVersion, lim::kConfigVersion);
     m_config.SaveText(game::Files::kConfigText);

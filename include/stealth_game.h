@@ -11,6 +11,11 @@
 #include <unordered_map>
 #include <vector>
 
+struct MapRoom {
+    int x = 0, y = 0, w = 0, h = 0;
+    lightfeather::Vec2 Center() const { return { x + w * 0.5f, y + h * 0.5f }; }
+};
+
 struct Guard {
     lightfeather::Vec2 pos{};
     lightfeather::Vec2 facing{ 1.0f, 0.0f };
@@ -18,9 +23,20 @@ struct Guard {
     std::vector<lightfeather::Vec2> patrol; // tile-center waypoints
     int waypoint = 0;
     GuardState state = GuardState::Patrol;
-    float suspicion = 0.0f;      // 0..1
-    float loseSight = 0.0f;
+    GuardKind kind = GuardKind::Guard;
+    float suspicion = 0.0f;      // 0..1 perception meter
+    float searchTimer = 0.0f;    // seconds left investigating
+    float timeSinceSeen = 99.0f;
     float alertFlash = 0.0f;
+    float lookAngle = 0.0f;      // used for search sweep / camera spin
+    float spinDir = 1.0f;
+    bool hasKey = false;
+    bool seesPlayer = false;     // cached for LOS rendering
+    // pathfinding
+    std::vector<lightfeather::Vec2> path;
+    int pathIndex = 0;
+    lightfeather::Vec2 pathGoal{ -999.0f, -999.0f };
+    float repathTimer = 0.0f;
 };
 
 struct LootItem {
@@ -33,6 +49,35 @@ struct LootItem {
 struct Medkit {
     lightfeather::Vec2 pos{};
     bool taken = false;
+};
+
+struct RelicItem {
+    lightfeather::Vec2 pos{};
+    bool present = false;
+    bool taken = false;
+};
+
+struct RescueNpc {
+    lightfeather::Vec2 pos{};
+    bool present = false;
+    bool freed = false;
+};
+
+struct NoiseRing {
+    lightfeather::Vec2 pos{};
+    float radius = 0.0f;
+    float maxRadius = 0.0f;
+    float life = 0.0f;
+    float maxLife = 0.5f;
+    lightfeather::Color color{ 1.0f, 1.0f, 1.0f, 1.0f };
+};
+
+struct ThrownStone {
+    bool active = false;
+    lightfeather::Vec2 from{};
+    lightfeather::Vec2 to{};
+    lightfeather::Vec2 pos{};
+    float t = 0.0f;
 };
 
 struct FloatText {
@@ -74,15 +119,25 @@ private:
     void NewRun();
     void BuildFloor(int floor);
     void GenerateMap();
-    void PlaceEntities();
     void UpdatePlaying(float dt, lightfeather::Input& input);
     void UpdatePlayer(float dt, lightfeather::Input& input);
     void UpdateGuards(float dt);
     void UpdateVisibility();
+    void UpdateAlarm(float dt);
     void CheckPickups(lightfeather::Input& input);
     void TryDescend();
+    void EndRun();
     void DamagePlayer(int amount);
     void SpawnFloatText(const lightfeather::Vec2& pos, const std::string& text, const lightfeather::Color& color);
+    void SetHint(const std::string& text, float seconds = 2.4f);
+    void EmitNoise(const lightfeather::Vec2& pos, float radius, float suspicion, float searchTime, bool visual);
+    void AddGuard(GuardKind kind, const lightfeather::Vec2& pos, bool hasKey);
+    bool FindPath(const lightfeather::Vec2& from, const lightfeather::Vec2& to, std::vector<lightfeather::Vec2>& out) const;
+    bool MoveGuardTowards(Guard& g, const lightfeather::Vec2& target, float speed, float dt, bool faceTarget) const;
+    float GuardViewDist(const Guard& g) const;
+    float GuardViewHalfAngle(const Guard& g) const;
+    float GuardDetection(const Guard& g) const;
+    lightfeather::Vec2 RandomFloorPosFar(float minDistPlayer, float minDistExit = 0.0f);
     bool CanWalk(float x, float y, float radius) const;
     bool IsSolid(int tx, int ty) const;
     bool HasLineOfSight(const lightfeather::Vec2& a, const lightfeather::Vec2& b) const;
@@ -90,8 +145,13 @@ private:
     Tile GetTile(int x, int y) const;
     void SetTile(int x, int y, Tile t);
     lightfeather::Vec2 TileCenter(int x, int y) const;
-    lightfeather::Vec2 RandomFloorPos();
     float TileVisibility(int tx, int ty) const;
+    const char* ObjectiveTitle() const;
+    bool HasMutator(Mutator m) const { return (m_mutatorMask & (1u << static_cast<unsigned>(m))) != 0; }
+    bool HasGadget(Gadget g) const {
+        return m_selectedGadget == static_cast<int>(g) &&
+               (m_unlockedGadgets & (1u << static_cast<unsigned>(g))) != 0;
+    }
 
     // render (game_render.cpp)
     void RenderWorld(lightfeather::Renderer& renderer);
@@ -99,6 +159,8 @@ private:
     void RenderEntities(lightfeather::Renderer& renderer, float ox, float oy, float ts);
     void RenderVisionCones(lightfeather::Renderer& renderer, float ox, float oy, float ts);
     void RenderMinimap(lightfeather::Renderer& renderer);
+    void DrawRing(lightfeather::Renderer& renderer, const lightfeather::Vec2& center, float radiusPx,
+                  const lightfeather::Color& color, float thickness, int segments);
     lightfeather::Vec2 WorldToScreen(const lightfeather::Vec2& world, float ox, float oy, float ts) const;
 
     // ui (game_ui.cpp)
@@ -107,6 +169,7 @@ private:
     void RenderMenu(lightfeather::Renderer& renderer);
     void RenderSettings(lightfeather::Renderer& renderer);
     void RenderControls(lightfeather::Renderer& renderer);
+    void RenderArmory(lightfeather::Renderer& renderer);
     void RenderPause(lightfeather::Renderer& renderer);
     void RenderGameOver(lightfeather::Renderer& renderer);
     void RenderVictory(lightfeather::Renderer& renderer);
@@ -132,10 +195,13 @@ private:
     // Map
     std::vector<Tile> m_map;
     std::vector<uint8_t> m_seen;     // fog of war: 0 hidden, 1 seen, 2 visible
+    std::vector<uint8_t> m_exposed;  // visible tile is inside some guard's sight
+    std::vector<MapRoom> m_rooms;
     int m_mapW = game::Rules::kMapW;
     int m_mapH = game::Rules::kMapH;
     int m_floor = 1;
     int m_maxFloors = game::Rules::kMaxFloors;
+    int m_biome = 0;
 
     // Player
     lightfeather::Vec2 m_playerPos{};
@@ -148,6 +214,8 @@ private:
     int m_bestFloor = 0;
     bool m_sneaking = false;
     bool m_playerHidden = false;
+    bool m_playerMoving = false;
+    float m_playerNoiseRadius = 0.0f;
     float m_damageCooldown = 0.0f;
     bool m_onExit = false;
 
@@ -156,7 +224,35 @@ private:
     std::vector<LootItem> m_loot;
     std::vector<Medkit> m_medkits;
     std::vector<FloatText> m_floatTexts;
-    lightfeather::Vec2 m_exitPos{};
+    std::vector<lightfeather::Vec2> m_exits;
+    RelicItem m_relic;
+    RescueNpc m_npc;
+    std::vector<NoiseRing> m_noiseRings;
+    ThrownStone m_stone;
+    int m_stones = 3;
+
+    // Objectives / alarm
+    Objective m_objective = Objective::Escape;
+    bool m_needKey = false;
+    bool m_hasKey = false;
+    bool m_floorDetected = false;
+    bool m_alarmActive = false;
+    float m_alarmTimer = 0.0f;
+    float m_alarmCooldown = 0.0f;
+    int m_alarmStrikes = 0;
+    int m_reinforceSpawned = 0;
+    int m_floorReinforcements = 0;
+    std::string m_hintText;
+    float m_hintTimer = 0.0f;
+
+    // Run mutators + meta progression
+    uint32_t m_mutatorMask = 0;
+    int m_metaGold = 0;
+    uint32_t m_unlockedGadgets = 0;
+    int m_selectedGadget = -1;
+    int m_runs = 0;
+    int m_lastBanked = 0;
+    bool m_runBanked = false;
 
     // Flow
     bool m_wantsQuit = false;
@@ -200,7 +296,3 @@ private:
     game::Audio m_audio;
     std::mt19937 m_rng{ std::random_device{}() };
 };
-
-
-
-

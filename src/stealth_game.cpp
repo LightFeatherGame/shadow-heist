@@ -104,7 +104,8 @@ void StealthGame::Update(float dt, Input& input) {
     if (m_screen == Screen::Playing || m_screen == Screen::Paused || m_screen == Screen::GameOver) {
         for (const auto& g : m_guards) {
             if (g.state == GuardState::Alert) { alertTarget = 1.0f; break; }
-            if (g.state == GuardState::Suspicious) alertTarget = (std::max)(alertTarget, 0.65f);
+            if (g.state == GuardState::Searching) alertTarget = (std::max)(alertTarget, 0.85f);
+            else if (g.state == GuardState::Suspicious) alertTarget = (std::max)(alertTarget, 0.55f);
         }
     }
     m_audio.Update(dt, alertTarget);
@@ -126,6 +127,9 @@ void StealthGame::Update(float dt, Input& input) {
         break;
     case Screen::Controls:
         // handled in RenderControls
+        break;
+    case Screen::Armory:
+        // handled in RenderArmory
         break;
     case Screen::Playing:
         if (m_navCancel && !m_capturingRebind) {
@@ -167,6 +171,9 @@ void StealthGame::Render(Renderer& renderer) {
         break;
     case Screen::Controls:
         RenderControls(renderer);
+        break;
+    case Screen::Armory:
+        RenderArmory(renderer);
         break;
     case Screen::Playing:
         RenderWorld(renderer);

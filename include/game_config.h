@@ -14,6 +14,7 @@ enum class Screen {
     Menu,
     Settings,
     Controls,
+    Armory,
     Playing,
     Paused,
     GameOver,
@@ -34,7 +35,8 @@ enum class GameAction : lightfeather::Input::ActionId {
     Sneak,
     Interact,
     Confirm,
-    Cancel
+    Cancel,
+    Throw
 };
 
 enum class Tile : uint8_t {
@@ -47,8 +49,60 @@ enum class Tile : uint8_t {
 
 enum class GuardState : uint8_t {
     Patrol = 0,
-    Suspicious = 1,
-    Alert = 2,
+    Suspicious = 1, // yellow: noticed something
+    Searching = 2,  // orange: investigating last known position / noise
+    Alert = 3,      // red: actively chasing the player
+};
+
+enum class GuardKind : uint8_t {
+    Guard = 0,
+    Dog = 1,
+    Captain = 2,
+    Camera = 3,
+    Warden = 4,
+};
+
+enum class Objective : uint8_t {
+    Escape = 0,
+    StealRelic = 1,
+    Ghost = 2,
+    Rescue = 3,
+};
+
+enum class Mutator : uint8_t {
+    SharpEars = 0,
+    Greed = 1,
+    IronNerves = 2,
+    Hunters = 3,
+    Crowded = 4,
+    Quiet = 5,
+    Count = 6,
+};
+
+struct MutatorDef { const char* name; const char* desc; };
+constexpr MutatorDef kMutatorDefs[(int)Mutator::Count] = {
+    { "SHARP EARS",  "GUARDS HEAR 60% FURTHER" },
+    { "GREED",       "LOOT WORTH x2, -1 MAX HP" },
+    { "IRON NERVES", "SUSPICION BUILDS 25% SLOWER" },
+    { "HUNTERS",     "GUARDS MOVE 15% FASTER" },
+    { "CROWDED",     "+1 GUARD AND +2 LOOT" },
+    { "QUIET",       "NOISE RADIUS 30% SMALLER" },
+};
+
+enum class Gadget : int {
+    StonePouch = 0,
+    SilentBoots = 1,
+    GoldenTouch = 2,
+    IronVest = 3,
+    Count = 4,
+};
+
+struct GadgetDef { const char* name; const char* desc; int cost; };
+constexpr GadgetDef kGadgetDefs[(int)Gadget::Count] = {
+    { "STONE POUCH",  "+2 THROWING STONES EACH FLOOR",   150 },
+    { "SILENT BOOTS", "SNEAKING MAKES HALF THE NOISE",   250 },
+    { "GOLDEN TOUCH", "+25% GOLD FROM LOOT",             300 },
+    { "IRON VEST",    "+1 MAX HP",                       400 },
 };
 
 namespace game {
@@ -81,6 +135,10 @@ namespace ConfigKey {
     constexpr const char* kVibrationLegacy    = "settings.vibration";
     constexpr const char* kHighScore          = "profile.highScore";
     constexpr const char* kBestFloor          = "profile.bestFloor";
+    constexpr const char* kMetaGold           = "profile.metaGold";
+    constexpr const char* kMetaUnlocked       = "profile.metaUnlocked";
+    constexpr const char* kMetaSelected       = "profile.metaSelected";
+    constexpr const char* kMetaRuns           = "profile.metaRuns";
     constexpr const char* kMetaGame           = "meta.game";
     constexpr const char* kMetaVersion        = "meta.configVersion";
 }
@@ -125,17 +183,63 @@ struct DifficultyPreset {
 };
 constexpr DifficultyPreset kDifficultyPresets[] = {
     // Easy
-    { 2, 1, 2.2f, 1.35f, 5.5f, 40.0f, 0.75f, 2.5f, 5, 6, 2 },
+    { 2, 1, 2.2f, 1.35f, 5.5f, 40.0f, 2.0f, 2.5f, 5, 6, 2 },
     // Normal
-    { 3, 1, 2.6f, 1.45f, 6.2f, 45.0f, 0.55f, 2.0f, 4, 5, 1 },
+    { 3, 1, 2.6f, 1.45f, 6.2f, 45.0f, 1.35f, 2.0f, 4, 5, 1 },
     // Hard
-    { 4, 1, 3.0f, 1.55f, 7.0f, 50.0f, 0.40f, 1.6f, 3, 5, 1 },
+    { 4, 1, 3.0f, 1.55f, 7.0f, 50.0f, 0.9f, 1.6f, 3, 5, 1 },
 };
 
 inline const DifficultyPreset& Preset(Difficulty d) {
     int i = static_cast<int>(d);
     if (i < 0 || i > 2) i = 1;
     return kDifficultyPresets[i];
+}
+
+// --- Biomes ---------------------------------------------------
+struct BiomeDef {
+    const char* name;
+    lightfeather::Color bg, wall, wallTop, floorA, floorB, shadowA, shadowB;
+    float shadowRoomChance;   // 0..1
+    float shadowCorridorChance; // 0..1
+    int dogPercent;           // chance a guard is replaced by a dog
+    int cameraCount;          // static sweeping cameras
+    int exitCount;            // number of exits on the floor
+};
+
+inline const BiomeDef& BiomeDefs(int index) {
+    static constexpr BiomeDef kBiomes[] = {
+        // 0: THE MANOR (floors 1-2)
+        { "MANOR", {0.05f,0.06f,0.08f,1}, {0.20f,0.19f,0.24f,1}, {0.29f,0.27f,0.34f,1},
+          {0.15f,0.14f,0.17f,1}, {0.17f,0.16f,0.19f,1}, {0.08f,0.08f,0.11f,1}, {0.09f,0.09f,0.12f,1},
+          0.72f, 0.07f, 0, 0, 2 },
+        // 1: THE CELLARS (floors 3-4)
+        { "CELLARS", {0.03f,0.06f,0.06f,1}, {0.15f,0.23f,0.22f,1}, {0.22f,0.33f,0.31f,1},
+          {0.11f,0.16f,0.15f,1}, {0.13f,0.18f,0.17f,1}, {0.05f,0.08f,0.09f,1}, {0.06f,0.09f,0.10f,1},
+          0.90f, 0.11f, 0, 0, 2 },
+        // 2: THE KENNELS (floors 5-6)
+        { "KENNELS", {0.06f,0.05f,0.05f,1}, {0.26f,0.21f,0.18f,1}, {0.36f,0.30f,0.25f,1},
+          {0.18f,0.15f,0.13f,1}, {0.20f,0.17f,0.15f,1}, {0.10f,0.08f,0.08f,1}, {0.11f,0.09f,0.09f,1},
+          0.45f, 0.04f, 45, 0, 2 },
+        // 3: THE GALLERY (floor 7)
+        { "GALLERY", {0.04f,0.05f,0.08f,1}, {0.24f,0.25f,0.32f,1}, {0.34f,0.36f,0.45f,1},
+          {0.17f,0.18f,0.23f,1}, {0.19f,0.20f,0.25f,1}, {0.09f,0.10f,0.14f,1}, {0.10f,0.11f,0.15f,1},
+          0.35f, 0.03f, 0, 2, 2 },
+        // 4: THE VAULT (floor 8, boss)
+        { "THE VAULT", {0.07f,0.05f,0.03f,1}, {0.28f,0.22f,0.12f,1}, {0.40f,0.32f,0.16f,1},
+          {0.17f,0.14f,0.10f,1}, {0.19f,0.16f,0.12f,1}, {0.08f,0.07f,0.06f,1}, {0.09f,0.08f,0.07f,1},
+          0.50f, 0.05f, 0, 1, 1 },
+    };
+    if (index < 0 || index > 4) index = 0;
+    return kBiomes[index];
+}
+
+inline int BiomeIndexForFloor(int floor) {
+    if (floor <= 2) return 0;
+    if (floor <= 4) return 1;
+    if (floor <= 6) return 2;
+    if (floor == 7) return 3;
+    return 4;
 }
 
 constexpr const char* kDifficultyLabels[] = { "EASY", "NORMAL", "HARD" };
@@ -178,6 +282,46 @@ namespace Rules {
     constexpr float kExitRadius = 0.55f;
 
     constexpr float kTurnLerp = 14.0f; // radians/sec smoothing for facing
+
+    // --- Perception / suspicion ---
+    constexpr float kSuspicionNoticeThreshold = 0.12f;
+    constexpr float kSuspicionSearchThreshold = 0.50f;
+    constexpr float kSearchTime = 5.0f;        // seconds searching the last known spot
+    constexpr float kAlertSearchTime = 4.0f;   // seconds of chase after losing sight
+    constexpr float kNoiseSuspicion = 0.55f;   // suspicion from a loud noise (never Alert by itself)
+    constexpr float kNoiseSearchTime = 4.5f;
+
+    // --- Noise / tools ---
+    constexpr float kNoiseSneak = 1.3f;        // hearing radius when sneaking (tiles)
+    constexpr float kNoiseRun = 4.3f;          // hearing radius when running (tiles)
+    constexpr float kBaseStones = 3;
+    constexpr float kThrowRange = 5.5f;
+    constexpr float kStoneNoiseRadius = 6.5f;
+    constexpr float kStoneTravelTime = 0.38f;
+    constexpr float kStoneSuspicion = 0.60f;
+    constexpr float kPickpocketRange = 1.05f;
+    constexpr float kNpcInteractRange = 1.05f;
+
+    // --- Guard kinds ---
+    constexpr float kDogViewDist = 4.2f;
+    constexpr float kDogViewAngleDeg = 62.0f;
+    constexpr float kDogSmellRadius = 2.2f;
+    constexpr float kDogHearingMul = 2.0f;
+    constexpr float kDogSpeedMul = 1.35f;
+    constexpr float kCameraViewDist = 7.5f;
+    constexpr float kCameraViewAngleDeg = 32.0f;
+    constexpr float kCameraSpinSpeed = 0.75f;  // rad/sec
+    constexpr float kCaptainViewBonus = 0.6f;
+    constexpr float kWardenViewMul = 1.25f;
+    constexpr float kWardenSpeedMul = 1.18f;
+    constexpr float kPropagateAlertRadius = 8.0f;
+
+    // --- Alarm / escalation ---
+    constexpr float kAlarmDuration = 18.0f;    // seconds until reinforcements arrive
+    constexpr int   kAlarmStrikesPerReinforcement = 2; // strikes before +1 guard next floor
+    constexpr int   kMaxFloorReinforcements = 4;
+    constexpr int   kObjectiveBonus = 75;
+    constexpr int   kRescueBonus = 25;
 }
 
 // --- Timings --------------------------------------------------
@@ -202,9 +346,10 @@ namespace Bindings {
         { GameAction::MoveRight, "MOVE RIGHT" },
         { GameAction::Sneak,     "SNEAK"      },
         { GameAction::Interact,  "INTERACT"   },
+        { GameAction::Throw,     "THROW"      },
         { GameAction::Cancel,    "CANCEL"     },
     };
-    constexpr int kControlRowCount = 7;
+    constexpr int kControlRowCount = 8;
 }
 
 // --- Layout / palette -----------------------------------------
@@ -243,6 +388,31 @@ namespace Colors {
     constexpr lightfeather::Color kVisionSus   { 1.00f, 0.75f, 0.20f, 0.11f };
     constexpr lightfeather::Color kFogHidden   { 0.00f, 0.00f, 0.00f, 0.82f };
     constexpr lightfeather::Color kFogSeen     { 0.00f, 0.00f, 0.00f, 0.45f };
+
+    // New feature colours
+    constexpr lightfeather::Color kGuardNotice { 1.00f, 0.86f, 0.22f, 1.00f }; // yellow
+    constexpr lightfeather::Color kGuardSearch { 1.00f, 0.55f, 0.12f, 1.00f }; // orange
+    constexpr lightfeather::Color kGuardChase  { 1.00f, 0.22f, 0.22f, 1.00f }; // red
+    constexpr lightfeather::Color kDogBody     { 0.62f, 0.42f, 0.24f, 1.00f };
+    constexpr lightfeather::Color kCaptainBody { 1.00f, 0.70f, 0.30f, 1.00f };
+    constexpr lightfeather::Color kCameraBody  { 0.62f, 0.66f, 0.80f, 1.00f };
+    constexpr lightfeather::Color kWardenBody  { 0.78f, 0.25f, 0.62f, 1.00f };
+    constexpr lightfeather::Color kRelic       { 0.78f, 0.42f, 1.00f, 1.00f };
+    constexpr lightfeather::Color kRelicGlow   { 0.60f, 0.30f, 1.00f, 0.22f };
+    constexpr lightfeather::Color kNpcBody     { 0.35f, 0.92f, 0.68f, 1.00f };
+    constexpr lightfeather::Color kNpcCage     { 0.50f, 0.52f, 0.58f, 1.00f };
+    constexpr lightfeather::Color kStone       { 0.88f, 0.90f, 0.96f, 1.00f };
+    constexpr lightfeather::Color kKey         { 1.00f, 0.90f, 0.30f, 1.00f };
+    constexpr lightfeather::Color kLockedExit  { 1.00f, 0.30f, 0.30f, 1.00f };
+    constexpr lightfeather::Color kLockedGlow  { 1.00f, 0.25f, 0.25f, 0.22f };
+    constexpr lightfeather::Color kExposed     { 1.00f, 0.16f, 0.12f, 0.26f };
+    constexpr lightfeather::Color kCover       { 0.20f, 0.80f, 0.55f, 0.22f };
+    constexpr lightfeather::Color kDetHidden   { 0.35f, 0.82f, 0.55f, 1.00f };
+    constexpr lightfeather::Color kDetNotice   { 1.00f, 0.86f, 0.22f, 1.00f };
+    constexpr lightfeather::Color kDetSearch   { 1.00f, 0.55f, 0.12f, 1.00f };
+    constexpr lightfeather::Color kDetAlert    { 1.00f, 0.22f, 0.22f, 1.00f };
+    constexpr lightfeather::Color kDetInLight  { 0.72f, 0.78f, 0.86f, 1.00f };
+    constexpr lightfeather::Color kAlarm       { 1.00f, 0.28f, 0.28f, 1.00f };
 
     constexpr lightfeather::Color kHudBar      { 0.02f, 0.03f, 0.05f, 0.78f };
     constexpr lightfeather::Color kHudText     { 0.92f, 0.95f, 0.98f, 1.00f };
@@ -284,6 +454,9 @@ namespace Text {
     constexpr const char* kVictory        = "HEIST COMPLETE";
 
     constexpr const char* kStartRun       = "START HEIST";
+    constexpr const char* kArmory         = "ARMORY";
+    constexpr const char* kArmorySub      = "SPEND BANKED GOLD ON PERMANENT GADGETS";
+    constexpr const char* kArmoryHint     = "ENTER EQUIP / BUY   ESC BACK";
     constexpr const char* kExit           = "EXIT";
     constexpr const char* kResetDefaults  = "RESET DEFAULTS";
     constexpr const char* kBack           = "BACK";
@@ -307,6 +480,29 @@ namespace Text {
     constexpr const char* kSeenLabel      = "SEEN";
     constexpr const char* kHiddenLabel    = "HIDDEN";
     constexpr const char* kAlertLabel     = "ALERT";
+    constexpr const char* kDetectionLabel = "DETECTION";
+    constexpr const char* kNoticedLabel   = "NOTICED";
+    constexpr const char* kSearchingLabel = "SEARCHING";
+    constexpr const char* kChaseLabel     = "CHASE";
+    constexpr const char* kInLightLabel   = "IN LIGHT";
+    constexpr const char* kStonesLabel    = "STONES";
+    constexpr const char* kKeyLabel       = "KEY";
+    constexpr const char* kObjectiveLabel = "OBJECTIVE";
+    constexpr const char* kMutatorsLabel  = "MUTATORS";
+    constexpr const char* kKeyNotNeeded   = "--";
+    constexpr const char* kKeyNeeded      = "LOCKED";
+    constexpr const char* kKeyHave        = "STOLEN";
+    constexpr const char* kObjEscape      = "ESCAPE";
+    constexpr const char* kObjRelic       = "STEAL RELIC";
+    constexpr const char* kObjGhost       = "GHOST RUN";
+    constexpr const char* kObjRescue      = "RESCUE PRISONER";
+    constexpr const char* kAlarmLabel     = "ALARM";
+    constexpr const char* kLockedHint     = "EXIT LOCKED - PICKPOCKET THE KEY CARRIER";
+    constexpr const char* kRelicHint      = "STEAL THE RELIC BEFORE ESCAPING";
+    constexpr const char* kNpcHint        = "FREE THE PRISONER BEFORE ESCAPING";
+    constexpr const char* kKeyHint        = "SNEAK BEHIND THE KEY CARRIER AND PRESS INTERACT";
+    constexpr const char* kNoStonesHint   = "NO STONES LEFT";
+    constexpr const char* kStealKeyHint   = "SNEAK UP FROM BEHIND TO STEAL THE KEY";
     constexpr const char* kFloorIntro     = "FLOOR %d / %d";
     constexpr const char* kSneakHint      = "SHIFT SNEAK   E / ENTER INTERACT   ESC PAUSE";
     constexpr const char* kScoreLine      = "GOLD %d";
