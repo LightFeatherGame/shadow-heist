@@ -71,9 +71,24 @@ void StealthGame::RenderWorld(Renderer& renderer) {
             Color cr = col::kAlarm; cr.a = alpha;
             DrawBigText(renderer, rb, m_width * 0.5f, hudH + availH * 0.38f + 76.0f, 2.2f, cr);
         }
+        Color cu = col::kDisguise; cu.a = alpha * 0.85f;
+        float uniformY = hudH + availH * 0.38f + (m_floorReinforcements > 0 ? 102.0f : 78.0f);
+        DrawBigText(renderer, txt::kDisguiseIntroHint, m_width * 0.5f, uniformY, 1.9f, cu);
     }
 
-    // Interaction hint at an exit.
+    // Disguise break / loss toast.
+    if (m_disguiseToastTimer > 0.0f && !m_disguiseToast.empty()) {
+        float a = Clamp(m_disguiseToastTimer / 0.35f, 0.0f, 1.0f);
+        Color tc = col::kDisguiseBroke; tc.a = a;
+        DrawBigText(renderer, m_disguiseToast.c_str(), m_width * 0.5f, hudH + 58.0f, 3.2f, tc);
+    }
+
+    // Interaction hint at an exit or a uniform locker.
+    bool nearLocker = false;
+    for (const auto& dp : m_disguises) {
+        if (dp.taken) continue;
+        if (Len2(m_playerPos - dp.pos) <= rul::kDisguisePickupRange) { nearLocker = true; break; }
+    }
     if (m_onExit) {
         const char* msg = nullptr;
         Color c = col::kExit;
@@ -91,6 +106,13 @@ void StealthGame::RenderWorld(Renderer& renderer) {
         } else {
             msg = "PRESS E TO DESCEND";
         }
+        float w = FontForHeight(16).Measure(msg);
+        DrawTextAt(renderer, msg, m_width * 0.5f - w * 0.5f, oy + mapPxH - 34.0f, 16, c);
+    } else if (nearLocker) {
+        const bool slotEmpty = (m_disguiseOwned == DisguiseKind::None && !m_disguiseActive);
+        const char* msg = slotEmpty ? txt::kDisguisePickPrompt
+                        : (m_disguiseActive ? txt::kDisguiseAlreadyOn : txt::kDisguiseSlotPrompt);
+        Color c = slotEmpty ? col::kDisguise : col::kHudWarn;
         float w = FontForHeight(16).Measure(msg);
         DrawTextAt(renderer, msg, m_width * 0.5f - w * 0.5f, oy + mapPxH - 34.0f, 16, c);
     }
@@ -127,6 +149,11 @@ void StealthGame::RenderMap(Renderer& renderer, float ox, float oy, float ts) {
                     renderer.DrawRect(px + 1, py + 1, ts - 2, ts - 2, Color{ 0,0,0,0.15f });
                 }
             }
+            if (t != Tile::Wall) {
+                const ZoneTag z = (m_zone.size() == m_map.size()) ? static_cast<ZoneTag>(m_zone[idx]) : ZoneTag::Public;
+                if (z == ZoneTag::Patrol) renderer.DrawRect(px, py, ts, ts, col::kZonePatrol);
+                else if (z == ZoneTag::Restricted) renderer.DrawRect(px, py, ts, ts, col::kZoneRestricted);
+            }
             if (vis == 1) {
                 renderer.DrawRect(px, py, ts, ts, col::kFogSeen);
             } else if (vis == 2 && m_showFov) {
@@ -159,7 +186,11 @@ void StealthGame::RenderVisionCones(Renderer& renderer, float ox, float oy, floa
             cone.r = 0.65f; cone.g = 0.80f; cone.b = 1.0f; cone.a = (g.state == GuardState::Patrol) ? 0.10f : 0.16f;
         }
 
-        const float viewDist = GuardViewDist(g);
+        // A fooled guard's vision cone visually shrinks to close range while
+        // the uniform is active; a ring marks the 360-degree close-range danger.
+        const bool fooled = DisguiseFools(g);
+        float viewDist = GuardViewDist(g);
+        if (fooled) viewDist = (std::min)(viewDist, rul::kDisguiseCloseRange);
         const float halfAngle = GuardViewHalfAngle(g);
         const float baseAng = std::atan2(g.facing.y, g.facing.x);
         const int rays = 18;
@@ -194,10 +225,34 @@ void StealthGame::RenderVisionCones(Renderer& renderer, float ox, float oy, floa
                 renderer.DrawRectCentered(x, y, 3.5f, 3.5f, lineCol);
             }
         }
+        if (fooled) {
+            Vec2 gsp = WorldToScreen(g.pos, ox, oy, ts);
+            Color ring = col::kDisguise; ring.a = 0.55f;
+            DrawRing(renderer, gsp, rul::kDisguiseCloseRange * ts, ring, 2.0f, 48);
+        }
     }
 }
 
 void StealthGame::RenderEntities(Renderer& renderer, float ox, float oy, float ts) {
+    // Guard uniform lockers
+    for (const auto& dp : m_disguises) {
+        if (dp.taken) continue;
+        int tx = static_cast<int>(std::floor(dp.pos.x));
+        int ty = static_cast<int>(std::floor(dp.pos.y));
+        if (tx < 0 || ty < 0 || tx >= m_mapW || ty >= m_mapH) continue;
+        if (m_seen[TileIndex(tx, ty)] == 0) continue;
+        Vec2 sp = WorldToScreen(dp.pos, ox, oy, ts);
+        float pulse = 0.75f + 0.25f * std::sin(m_time * 4.0f);
+        renderer.DrawRectCentered(sp.x, sp.y, ts * 1.15f, ts * 1.15f,
+                                  Color{ col::kDisguise.r, col::kDisguise.g, col::kDisguise.b, 0.08f + 0.08f * pulse });
+        renderer.DrawRectCentered(sp.x, sp.y, ts * 0.62f, ts * 0.78f, col::kLocker);
+        renderer.DrawRectCentered(sp.x, sp.y - ts * 0.34f, ts * 0.68f, ts * 0.12f, col::kLockerTop);
+        // Uniform icon: jacket + cap + badge
+        renderer.DrawRectCentered(sp.x, sp.y + ts * 0.06f, ts * 0.30f, ts * 0.26f, col::kDisguiseBody);
+        renderer.DrawRectCentered(sp.x, sp.y - ts * 0.11f, ts * 0.34f, ts * 0.08f, col::kDisguiseCap);
+        renderer.DrawRectCentered(sp.x, sp.y + ts * 0.06f, ts * 0.09f, ts * 0.09f, col::kKey);
+        renderer.DrawRectCentered(sp.x + ts * 0.23f, sp.y + ts * 0.04f, 2.5f, ts * 0.14f, col::kLockerTop);
+    }
     // Loot
     for (const auto& it : m_loot) {
         if (it.taken) continue;
@@ -337,19 +392,35 @@ void StealthGame::RenderEntities(Renderer& renderer, float ox, float oy, float t
     // Player
     {
         Vec2 sp = WorldToScreen(m_playerPos, ox, oy, ts);
+        const bool disguised = m_disguiseActive;
         Color body = m_sneaking ? col::kPlayerSneak : col::kPlayer;
+        Color glow = col::kPlayerGlow;
+        if (disguised) {
+            body = m_sneaking ? col::kDisguiseSneak : col::kDisguiseBody;
+            glow = col::kDisguiseGlow;
+            if (m_disguiseTimer <= rul::kDisguiseTickWindow) {
+                float p = 0.5f + 0.5f * std::sin(m_time * 14.0f);
+                glow = Color{ 1.0f, 0.25f, 0.25f, 0.14f + 0.22f * p };
+            }
+            if (m_disguiseBreakTimer > 0.0f) body = col::kDisguiseBroke;
+        }
         if (m_damageCooldown > 0.0f && std::fmod(m_damageCooldown, 0.12f) > 0.06f) {
             body = col::kHudWarn;
         }
         float r = ts * 0.36f;
-        renderer.DrawRectCentered(sp.x, sp.y, r * 2.6f, r * 2.6f, col::kPlayerGlow);
+        renderer.DrawRectCentered(sp.x, sp.y, r * 2.6f, r * 2.6f, glow);
         renderer.DrawRectCentered(sp.x, sp.y, r * 2.0f, r * 2.0f, body);
+        if (disguised) {
+            // Guard cap + badge so the silhouette reads as a uniform, not the blue thief.
+            renderer.DrawRectCentered(sp.x, sp.y - r * 0.95f, r * 2.16f, r * 0.42f, col::kDisguiseCap);
+            renderer.DrawRectCentered(sp.x - r * 0.52f, sp.y + r * 0.12f, r * 0.42f, r * 0.42f, col::kKey);
+        }
         Vec2 f = Norm2(m_playerFacing);
         renderer.DrawRectCentered(sp.x + f.x * r * 0.9f, sp.y + f.y * r * 0.9f, r * 0.9f, r * 0.9f, Color{ 0.9f, 0.95f, 1.0f, 0.8f });
-        if (m_playerHidden) {
+        if (m_playerHidden && !disguised) {
             renderer.DrawRectCentered(sp.x, sp.y - r - 5.0f, 10.0f, 3.0f, Color{ 0.3f, 0.9f, 0.5f, 0.7f });
         }
-        // Noise radius preview while moving.
+        // Noise radius preview while moving (noise is never disabled by a disguise).
         if (m_showFov && m_playerMoving && m_playerNoiseRadius > 0.01f) {
             Color nc = m_sneaking ? Color{ 0.35f, 0.75f, 1.0f, 0.30f } : Color{ 1.0f, 0.82f, 0.25f, 0.34f };
             DrawRing(renderer, sp, m_playerNoiseRadius * ts, nc, 2.0f, 36);
@@ -392,6 +463,11 @@ void StealthGame::RenderMinimap(Renderer& renderer) {
             if (t == Tile::Wall) c = Color{ bd.wallTop.r + 0.08f, bd.wallTop.g + 0.08f, bd.wallTop.b + 0.08f, 1.0f };
             else if (t == Tile::Exit) c = exitLocked ? col::kLockedExit : col::kExit;
             else if (t == Tile::Shadow) c = Color{ bd.shadowA.r, bd.shadowA.g + 0.02f, bd.shadowA.b + 0.06f, 1.0f };
+            if (t != Tile::Wall && m_zone.size() == m_map.size()) {
+                ZoneTag z = static_cast<ZoneTag>(m_zone[TileIndex(x, y)]);
+                if (z == ZoneTag::Patrol) { c.r *= 0.85f; c.g *= 0.95f; c.b = (std::min)(1.0f, c.b + 0.20f); }
+                else if (z == ZoneTag::Restricted) { c.r = (std::min)(1.0f, c.r + 0.22f); c.g *= 0.72f; c.b *= 0.78f; }
+            }
             if (vis == 1) { c.r *= 0.5f; c.g *= 0.5f; c.b *= 0.5f; }
             renderer.DrawRect(x0 + x * scale, y0 + y * scale, scale, scale, c);
         }
@@ -404,6 +480,9 @@ void StealthGame::RenderMinimap(Renderer& renderer) {
     };
     if (m_relic.present && !m_relic.taken) marker(m_relic.pos, col::kRelic, 3.5f);
     if (m_npc.present) marker(m_npc.pos, col::kNpcBody, 3.5f);
+    for (const auto& dp : m_disguises) {
+        if (!dp.taken) marker(dp.pos, col::kDisguise, 3.5f);
+    }
     // Guards (only when currently visible)
     for (const auto& g : m_guards) {
         int gx = static_cast<int>(std::floor(g.pos.x));

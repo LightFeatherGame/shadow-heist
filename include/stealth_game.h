@@ -13,6 +13,7 @@
 
 struct MapRoom {
     int x = 0, y = 0, w = 0, h = 0;
+    ZoneTag zone = ZoneTag::Public;
     lightfeather::Vec2 Center() const { return { x + w * 0.5f, y + h * 0.5f }; }
 };
 
@@ -61,6 +62,12 @@ struct RescueNpc {
     lightfeather::Vec2 pos{};
     bool present = false;
     bool freed = false;
+};
+
+struct DisguisePickup {
+    lightfeather::Vec2 pos{};
+    DisguiseKind kind = DisguiseKind::Guard;
+    bool taken = false;
 };
 
 struct NoiseRing {
@@ -124,6 +131,11 @@ private:
     void UpdateGuards(float dt);
     void UpdateVisibility();
     void UpdateAlarm(float dt);
+    void UpdateDisguise(float dt);
+    void ActivateDisguise();
+    void BreakDisguise(const char* reason);
+    bool DisguiseFools(const Guard& g) const;
+    ZoneTag ZoneAt(const lightfeather::Vec2& p) const;
     void CheckPickups(lightfeather::Input& input);
     void TryDescend();
     void EndRun();
@@ -196,6 +208,7 @@ private:
     std::vector<Tile> m_map;
     std::vector<uint8_t> m_seen;     // fog of war: 0 hidden, 1 seen, 2 visible
     std::vector<uint8_t> m_exposed;  // visible tile is inside some guard's sight
+    std::vector<uint8_t> m_zone;     // per-tile ZoneTag
     std::vector<MapRoom> m_rooms;
     int m_mapW = game::Rules::kMapW;
     int m_mapH = game::Rules::kMapH;
@@ -230,6 +243,17 @@ private:
     std::vector<NoiseRing> m_noiseRings;
     ThrownStone m_stone;
     int m_stones = 3;
+    std::vector<DisguisePickup> m_disguises;
+
+    // Disguise (guard uniform): one slot, single use, timed.
+    DisguiseKind m_disguiseOwned = DisguiseKind::None;
+    bool m_disguiseActive = false;
+    float m_disguiseTimer = 0.0f;
+    float m_disguiseBreakTimer = 0.0f;
+    float m_disguiseNoticeCooldown = 0.0f;
+    int m_lastTickSecond = 0;
+    std::string m_disguiseToast;
+    float m_disguiseToastTimer = 0.0f;
 
     // Objectives / alarm
     Objective m_objective = Objective::Escape;

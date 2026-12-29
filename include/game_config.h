@@ -36,7 +36,8 @@ enum class GameAction : lightfeather::Input::ActionId {
     Interact,
     Confirm,
     Cancel,
-    Throw
+    Throw,
+    Disguise
 };
 
 enum class Tile : uint8_t {
@@ -67,6 +68,20 @@ enum class Objective : uint8_t {
     StealRelic = 1,
     Ghost = 2,
     Rescue = 3,
+};
+
+// Room legitimacy tags. A guard uniform lets you blend in at range in PUBLIC
+// and PATROL rooms, is extra weak in PATROL (own zone, suspicion builds slower)
+// and fails completely in RESTRICTED rooms (foreign zone).
+enum class ZoneTag : uint8_t {
+    Public = 0,
+    Patrol = 1,
+    Restricted = 2,
+};
+
+enum class DisguiseKind : uint8_t {
+    None = 0,
+    Guard = 1,
 };
 
 enum class Mutator : uint8_t {
@@ -322,6 +337,23 @@ namespace Rules {
     constexpr int   kMaxFloorReinforcements = 4;
     constexpr int   kObjectiveBonus = 75;
     constexpr int   kRescueBonus = 25;
+
+    // --- Guard uniform (disguise) ---
+    constexpr float kDisguiseDuration = 12.0f;          // seconds per uniform (one use)
+    constexpr float kDisguiseBreakBuffer = 0.4f;        // grace seconds before running / restricted burns it
+    constexpr float kDisguiseCloseRange = 1.5f;         // tiles: human guards always notice you this close
+    constexpr float kDisguiseCloseRangeDetection = 1.15f;// close-range detection rate multiplier
+    constexpr float kDisguisePatrolDetectMul = 0.6f;    // own zone (patrol): suspicion grows slower
+    constexpr float kDisguiseForeignBuildMul = 1.5f;    // foreign zone (restricted): suspicion grows faster
+    constexpr float kDisguiseTickWindow = 3.0f;         // ticking sound during the last seconds
+    constexpr float kDisguisePickupRange = 1.05f;
+    constexpr float kDisguiseToastSeconds = 1.8f;
+    constexpr float kDisguiseNoticeCooldown = 2.6f;
+    constexpr int   kDisguiseBlownStrikes = 2;          // alarm strikes when unmasked (normal alert = 1)
+    constexpr float kDisguiseBlownAlarmTime = 10.0f;    // faster reinforcements when unmasked (normal = 18s)
+    constexpr float kDisguiseBlownPropagateMul = 1.5f;  // alert shout carries further
+    constexpr int   kDisguisePerFloorMin = 1;
+    constexpr int   kDisguisePerFloorMax = 2;
 }
 
 // --- Timings --------------------------------------------------
@@ -347,9 +379,10 @@ namespace Bindings {
         { GameAction::Sneak,     "SNEAK"      },
         { GameAction::Interact,  "INTERACT"   },
         { GameAction::Throw,     "THROW"      },
+        { GameAction::Disguise,  "DISGUISE"   },
         { GameAction::Cancel,    "CANCEL"     },
     };
-    constexpr int kControlRowCount = 8;
+    constexpr int kControlRowCount = 9;
 }
 
 // --- Layout / palette -----------------------------------------
@@ -413,6 +446,21 @@ namespace Colors {
     constexpr lightfeather::Color kDetAlert    { 1.00f, 0.22f, 0.22f, 1.00f };
     constexpr lightfeather::Color kDetInLight  { 0.72f, 0.78f, 0.86f, 1.00f };
     constexpr lightfeather::Color kAlarm       { 1.00f, 0.28f, 0.28f, 1.00f };
+
+    // Disguise / zones
+    constexpr lightfeather::Color kDisguise      { 1.00f, 0.66f, 0.26f, 1.00f };
+    constexpr lightfeather::Color kDisguiseBody  { 0.95f, 0.50f, 0.24f, 1.00f };
+    constexpr lightfeather::Color kDisguiseSneak { 0.72f, 0.40f, 0.22f, 1.00f };
+    constexpr lightfeather::Color kDisguiseCap   { 0.16f, 0.20f, 0.30f, 1.00f };
+    constexpr lightfeather::Color kDisguiseGlow  { 1.00f, 0.62f, 0.22f, 0.22f };
+    constexpr lightfeather::Color kDisguiseBroke { 1.00f, 0.38f, 0.42f, 1.00f };
+    constexpr lightfeather::Color kLocker        { 0.30f, 0.28f, 0.32f, 1.00f };
+    constexpr lightfeather::Color kLockerTop     { 0.44f, 0.40f, 0.38f, 1.00f };
+    constexpr lightfeather::Color kZonePatrol    { 0.28f, 0.55f, 1.00f, 0.10f };
+    constexpr lightfeather::Color kZoneRestricted{ 1.00f, 0.22f, 0.35f, 0.16f };
+    constexpr lightfeather::Color kZonePublicText    { 0.55f, 0.85f, 0.95f, 1.00f };
+    constexpr lightfeather::Color kZonePatrolText    { 0.45f, 0.70f, 1.00f, 1.00f };
+    constexpr lightfeather::Color kZoneRestrictedText{ 1.00f, 0.40f, 0.45f, 1.00f };
 
     constexpr lightfeather::Color kHudBar      { 0.02f, 0.03f, 0.05f, 0.78f };
     constexpr lightfeather::Color kHudText     { 0.92f, 0.95f, 0.98f, 1.00f };
@@ -504,7 +552,33 @@ namespace Text {
     constexpr const char* kNoStonesHint   = "NO STONES LEFT";
     constexpr const char* kStealKeyHint   = "SNEAK UP FROM BEHIND TO STEAL THE KEY";
     constexpr const char* kFloorIntro     = "FLOOR %d / %d";
-    constexpr const char* kSneakHint      = "SHIFT SNEAK   E / ENTER INTERACT   ESC PAUSE";
+    constexpr const char* kSneakHint      = "SHIFT SNEAK  Q THROW  R DISGUISE  E USE  ESC PAUSE";
+    constexpr const char* kZoneNames[]    = { "PUBLIC", "PATROL", "RESTRICTED" };
+    constexpr const char* kZoneLabel      = "ZONE";
+    constexpr const char* kDisguiseLabel  = "DISGUISE";
+    constexpr const char* kDisguiseNone   = "NONE";
+    constexpr const char* kDisguiseReady  = "READY [R]";
+    constexpr const char* kDisguiseName   = "GUARD UNIFORM";
+    constexpr const char* kDisguiseTaken  = "UNIFORM TAKEN";
+    constexpr const char* kDisguiseActivated = "DISGUISED!";
+    constexpr const char* kDisguiseReadyHint = "PRESS R TO WEAR THE GUARD UNIFORM";
+    constexpr const char* kDisguiseSlotFull  = "DISGUISE SLOT FULL - PRESS R TO WEAR IT";
+    constexpr const char* kDisguiseNoSlot    = "NO DISGUISE - SEARCH LOCKERS";
+    constexpr const char* kDisguiseAlreadyOn = "DISGUISE ALREADY ACTIVE";
+    constexpr const char* kDisguiseOnHint    = "UNIFORM ON: NO RUNNING / THROWING, AVOID CLOSE RANGE";
+    constexpr const char* kDisguiseRestrictedWarn = "RESTRICTED ZONE - UNIFORM WILL FAIL";
+    constexpr const char* kDisguiseFaded     = "DISGUISE FADED";
+    constexpr const char* kDisguiseRunning   = "DISGUISE TORN - NO RUNNING";
+    constexpr const char* kDisguiseAttack    = "DISGUISE DROPPED - ATTACK";
+    constexpr const char* kDisguiseHurt      = "DISGUISE RUINED - HURT";
+    constexpr const char* kDisguiseRestricted = "DISGUISE FAILED - RESTRICTED ZONE";
+    constexpr const char* kDisguiseBlown     = "DISGUISE BLOWN!";
+    constexpr const char* kDisguiseBlownHint = "UNIFORM BLOWN - ALARM ESCALATED";
+    constexpr const char* kDisguiseCloseHint = "CLOSE RANGE - A GUARD IS LOOKING AT YOU";
+    constexpr const char* kDisguisePickPrompt = "PRESS E TO TAKE GUARD UNIFORM";
+    constexpr const char* kDisguiseSlotPrompt = "DISGUISE READY - PRESS R TO WEAR (SLOT FULL)";
+    constexpr const char* kDisguiseIntroHint  = "UNIFORM: HIDES YOU IN PUBLIC/PATROL, FAILS IN RESTRICTED, CLOSE RANGE REVEALS";
+    constexpr const char* kDisguiseToastDropped = "DISGUISE DROPPED";
     constexpr const char* kScoreLine      = "GOLD %d";
     constexpr const char* kBestLine       = "BEST %d";
     constexpr const char* kFloorLine      = "FLOOR %d / %d";

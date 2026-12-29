@@ -13,6 +13,8 @@ public:
     void Update(float dt, float alertTarget01); // 0 = stealth only, 1 = alert
     void SetMasterVolume(float volume01);
     void SetEnabled(bool enabled);
+    void SetTickPath(const std::wstring& path) { m_tickPath = path; }
+    void PlayTick(); // short UI/gameplay tick (disguise timer warning)
     bool IsEnabled() const { return m_enabled; }
     bool IsOpen() const { return m_open; }
     void Shutdown();
@@ -30,6 +32,7 @@ private:
     float m_fadeSpeed = 1.8f;     // mix units per second (smooth)
     int m_stealthVolCmd = -1;     // last volume sent to MCI (0..1000)
     int m_alertVolCmd = -1;
+    std::wstring m_tickPath;
 };
 
 } // namespace game

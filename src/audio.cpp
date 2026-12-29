@@ -72,6 +72,11 @@ void Audio::SetEnabled(bool enabled) {
     }
 }
 
+void Audio::PlayTick() {
+    if (!m_enabled || m_tickPath.empty()) return;
+    PlaySoundW(m_tickPath.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+}
+
 void Audio::Update(float dt, float alertTarget01) {
     if (!m_open) return;
     if (!m_enabled) {

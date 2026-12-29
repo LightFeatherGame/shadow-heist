@@ -1,4 +1,4 @@
-﻿#include "stealth_game.h"
+#include "stealth_game.h"
 #include <algorithm>
 #include <cmath>
 
@@ -99,6 +99,8 @@ void SetupBindings(Input& input) {
     play.Bind(Aid(GameAction::Throw),     'Q');
     play.Bind(Aid(GameAction::Throw),     MouseButton::Right);
     play.Bind(Aid(GameAction::Throw),     GamepadButton::Y);
+    play.Bind(Aid(GameAction::Disguise),  'R');
+    play.Bind(Aid(GameAction::Disguise),  GamepadButton::RightShoulder);
     play.Bind(Aid(GameAction::Cancel),    VK_ESCAPE);
     play.Bind(Aid(GameAction::Cancel),    GamepadButton::B);
     play.Bind(Aid(GameAction::Cancel),    GamepadButton::Start);
@@ -230,6 +232,14 @@ static bool FileExistsW(const wchar_t* p) {
 void StealthGame::ApplyAudioSettings() {
     m_audio.SetEnabled(m_musicEnabled);
     m_audio.SetMasterVolume(m_musicVolume);
+    {
+        const wchar_t* tickCandidates[] = {
+            L"assets\\tick.wav", L"..\\assets\\tick.wav", L"..\\..\\assets\\tick.wav"
+        };
+        std::wstring tickPath;
+        for (const wchar_t* p : tickCandidates) { if (FileExistsW(p)) { tickPath = p; break; } }
+        m_audio.SetTickPath(tickPath);
+    }
     if (!m_audio.IsOpen()) {
         const wchar_t* stealthCandidates[] = {
             L"assets\\stealth.mp3", L"..\\assets\\stealth.mp3", L"..\\..\\assets\\stealth.mp3",

@@ -131,15 +131,60 @@ void StealthGame::RenderHUD(Renderer& renderer) {
     }
     DrawTextAt(renderer, keyStr, xKey, yValue, 14, keyCol);
 
+    // Disguise slot: icon + timer bar (or READY / NONE)
+    const float xDisg = 752.0f;
+    DrawTextAt(renderer, txt::kDisguiseLabel, xDisg, yLabel, 11, col::kHudDim);
+    {
+        const bool active = m_disguiseActive;
+        const bool owned = (m_disguiseOwned != DisguiseKind::None);
+        Color ic = (active || owned) ? col::kDisguise : col::kHudDim;
+        // small uniform icon: cap + shoulders + torso
+        renderer.DrawRect(xDisg, yValue + 3.0f, 16.0f, 4.0f, ic);
+        renderer.DrawRect(xDisg + 2.0f, yValue + 6.0f, 12.0f, 10.0f, ic);
+        renderer.DrawRect(xDisg + 4.0f, yValue, 8.0f, 3.0f, active ? col::kDisguiseCap : col::kHudDim);
+        if (active) {
+            const float bx = xDisg + 22.0f;
+            const float bw = 82.0f;
+            const float by = yValue + 6.0f;
+            renderer.DrawRect(bx, by, bw, 8.0f, Color{ 0.12f, 0.14f, 0.18f, 1.0f });
+            float frac = ClampF(m_disguiseTimer / game::Rules::kDisguiseDuration, 0.0f, 1.0f);
+            Color barCol = col::kDisguise;
+            if (m_disguiseBreakTimer > 0.0f) {
+                float f = std::fmod(m_time, 0.16f) < 0.08f ? 1.0f : 0.55f;
+                barCol = Color{ col::kDisguiseBroke.r, col::kDisguiseBroke.g, col::kDisguiseBroke.b, f };
+                frac = 1.0f;
+            } else if (m_disguiseTimer <= game::Rules::kDisguiseTickWindow) {
+                float p = 0.5f + 0.5f * std::sin(m_time * 14.0f);
+                barCol = Color{ col::kAlarm.r, col::kAlarm.g, col::kAlarm.b, 0.65f + 0.35f * p };
+            }
+            renderer.DrawRect(bx, by, bw * frac, 8.0f, barCol);
+            char tb[24];
+            std::snprintf(tb, sizeof(tb), "%.1fs", (std::max)(0.0f, m_disguiseTimer));
+            DrawTextAt(renderer, tb, bx + bw + 6.0f, yValue + 1.0f, 13, barCol);
+        } else {
+            DrawTextAt(renderer, owned ? txt::kDisguiseReady : txt::kDisguiseNone,
+                       xDisg + 22.0f, yValue + 1.0f, 13, owned ? col::kDisguise : col::kHudDim);
+        }
+    }
+
     // Right hint
-    const char* hint = "SHIFT SNEAK  Q THROW  E USE  ESC PAUSE";
+    const char* hint = txt::kSneakHint;
     float hw = FontForHeight(11).Measure(hint);
     DrawTextAt(renderer, hint, static_cast<float>(m_width) - hw - 14.0f, yValue + 2.0f, 11, col::kHudDim);
 
     // Objective panel in the left margin under the HUD.
     const float px = 14.0f;
     float py = hudH + 14.0f;
-    renderer.DrawRect(px - 5.0f, py - 8.0f, 190.0f, 136.0f, Color{ 0.02f, 0.03f, 0.05f, 0.74f });
+    renderer.DrawRect(px - 5.0f, py - 8.0f, 190.0f, 164.0f, Color{ 0.02f, 0.03f, 0.05f, 0.74f });
+    {
+        const ZoneTag zone = ZoneAt(m_playerPos);
+        Color zoneCol = col::kZonePublicText;
+        if (zone == ZoneTag::Patrol) zoneCol = col::kZonePatrolText;
+        else if (zone == ZoneTag::Restricted) zoneCol = col::kZoneRestrictedText;
+        DrawTextAt(renderer, txt::kZoneLabel, px, py, 11, col::kHudDim);
+        DrawTextAt(renderer, txt::kZoneNames[static_cast<int>(zone)], px + 44.0f, py - 1.0f, 13, zoneCol);
+        py += 17.0f;
+    }
     DrawTextAt(renderer, txt::kObjectiveLabel, px, py, 11, col::kHudDim);
     py += 15.0f;
     DrawTextAt(renderer, ObjectiveTitle(), px, py, 14, col::kHudAccent);

@@ -1,5 +1,13 @@
 ﻿# Changelog
 
+## 1.2.0
+- Guard uniform disguise (`R` / gamepad `RB`): pick up a single-use uniform from a locker (`E`) and wear it for 12 seconds. Guards and captains stop recognizing you beyond 1.5 tiles while it is on, but stay alert for close-range detection; dogs, cameras and the Warden are never fooled, and noise still works normally.
+- Early break rules: running, entering a Restricted room (after a 0.4 s grace window), throwing a stone or taking damage tears the uniform off. The last 3 seconds tick audibly; the uniform fades after 12 seconds.
+- Exposure penalty: being recognized up close while disguised blows the uniform and escalates the alarm to 10 s and 2 alarm strikes (with a wider alert shout) instead of the usual 18 s and 1 strike.
+- Room zones: Public / Patrol (blue) / Restricted (red) tagging with tinted floors and minimap; every floor guarantees at least one all-Public route from spawn to an exit, plus 1-2 uniform lockers.
+- UI/rendering: HUD disguise slot with cap icon and timer bar, zone label in the objective panel, tinted zones, locker icon, disguised player sprite, shrunken guard cones with an orange close-range ring, break toasts and hints.
+- New `assets/tick.wav` countdown tick and `R` / `RB` binding (9-row remappable controls).
+
 ## 1.1.0
 - Suspicion meter for guards: noticed (yellow) -> searching (orange) -> chase (red), shown on a HUD detection bar and above each guard.
 - Last-known-position AI: guards investigate and search the last place they saw or heard you instead of instantly calming down. Guards now pathfind through rooms and corridors (BFS).

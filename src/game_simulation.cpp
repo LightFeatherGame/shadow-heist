@@ -1,4 +1,4 @@
-﻿#include "stealth_game.h"
+#include "stealth_game.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -239,11 +239,38 @@ float StealthGame::GuardViewHalfAngle(const Guard& g) const {
     return deg * 3.14159265f / 180.0f;
 }
 
+ZoneTag StealthGame::ZoneAt(const Vec2& p) const {
+    int tx = static_cast<int>(std::floor(p.x));
+    int ty = static_cast<int>(std::floor(p.y));
+    if (tx < 0 || ty < 0 || tx >= m_mapW || ty >= m_mapH) return ZoneTag::Public;
+    if (m_zone.size() != m_map.size()) return ZoneTag::Public;
+    uint8_t z = m_zone[TileIndex(tx, ty)];
+    if (z > static_cast<uint8_t>(ZoneTag::Restricted)) return ZoneTag::Public;
+    return static_cast<ZoneTag>(z);
+}
+
+// Which guards are currently fooled by the worn uniform? Only human guards
+// and captains, and only while the player is outside a restricted zone.
+// Dogs (smell/hearing), cameras and the Warden are never fooled.
+bool StealthGame::DisguiseFools(const Guard& g) const {
+    if (!m_disguiseActive) return false;
+    if (g.kind != GuardKind::Guard && g.kind != GuardKind::Captain) return false;
+    return ZoneAt(m_playerPos) != ZoneTag::Restricted;
+}
+
 float StealthGame::GuardDetection(const Guard& g) const {
     float viewDist = GuardViewDist(g);
     Vec2 toPlayer = m_playerPos - g.pos;
     float dist = Len2(toPlayer);
     if (dist >= viewDist) return 0.0f;
+    // Guard uniform: hidden at range, but always noticed in close range
+    // (1.5 tiles, any direction, line of sight required).
+    if (DisguiseFools(g)) {
+        if (dist > rul::kDisguiseCloseRange) return 0.0f;
+        if (!HasLineOfSight(g.pos, m_playerPos)) return 0.0f;
+        float mul = (ZoneAt(m_playerPos) == ZoneTag::Patrol) ? rul::kDisguisePatrolDetectMul : 1.0f;
+        return rul::kDisguiseCloseRangeDetection * mul;
+    }
     Vec2 dir = (dist > 0.001f) ? Vec2{ toPlayer.x / dist, toPlayer.y / dist } : Vec2{ 0,0 };
     float dotv = Dot2(Norm2(g.facing), dir);
     bool inCone = (dotv >= std::cos(GuardViewHalfAngle(g)));
@@ -266,6 +293,80 @@ float StealthGame::GuardDetection(const Guard& g) const {
     if (g.kind == GuardKind::Camera) detection *= 0.85f;
     if (detection <= 0.18f) return 0.0f;
     return detection;
+}
+
+void StealthGame::ActivateDisguise() {
+    if (m_disguiseActive || m_disguiseOwned == DisguiseKind::None) return;
+    m_disguiseActive = true;
+    m_disguiseTimer = rul::kDisguiseDuration;
+    m_disguiseBreakTimer = 0.0f;
+    m_disguiseNoticeCooldown = 0.0f;
+    m_lastTickSecond = 0;
+    SpawnFloatText(m_playerPos, txt::kDisguiseActivated, col::kDisguise);
+    if (ZoneAt(m_playerPos) == ZoneTag::Restricted) SetHint(txt::kDisguiseRestrictedWarn, 2.4f);
+    else SetHint(txt::kDisguiseOnHint, 2.8f);
+    if (m_engine) PulseVibration(m_engine->GetInput(), 0.25f, 0.25f, 0.12f);
+}
+
+void StealthGame::BreakDisguise(const char* reason) {
+    if (!m_disguiseActive) return;
+    m_disguiseActive = false;
+    m_disguiseOwned = DisguiseKind::None; // single-use: the uniform is spent
+    m_disguiseTimer = 0.0f;
+    m_disguiseBreakTimer = 0.0f;
+    m_lastTickSecond = 0;
+    m_disguiseToast = reason;
+    m_disguiseToastTimer = rul::kDisguiseToastSeconds;
+    SpawnFloatText(m_playerPos, txt::kDisguiseToastDropped, col::kDisguiseBroke);
+    if (m_engine) PulseVibration(m_engine->GetInput(), 0.35f, 0.35f, 0.16f);
+}
+
+void StealthGame::UpdateDisguise(float dt) {
+    if (m_disguiseNoticeCooldown > 0.0f) m_disguiseNoticeCooldown -= dt;
+    if (!m_disguiseActive) {
+        m_disguiseBreakTimer = 0.0f;
+        return;
+    }
+    m_disguiseTimer -= dt;
+    if (m_disguiseTimer < 0.0f) m_disguiseTimer = 0.0f;
+
+    // Early break conditions with a short grace buffer (running / restricted zone).
+    const bool running = m_playerMoving && !m_sneaking;
+    const bool restricted = (ZoneAt(m_playerPos) == ZoneTag::Restricted);
+    if (running || restricted) {
+        m_disguiseBreakTimer += dt;
+        if (m_disguiseBreakTimer >= rul::kDisguiseBreakBuffer) {
+            BreakDisguise(restricted ? txt::kDisguiseRestricted : txt::kDisguiseRunning);
+            return;
+        }
+    } else {
+        m_disguiseBreakTimer = 0.0f;
+    }
+
+    if (m_disguiseTimer <= 0.0f) {
+        BreakDisguise(txt::kDisguiseFaded);
+        return;
+    }
+
+    // Ticking sound during the final seconds.
+    if (m_disguiseTimer <= rul::kDisguiseTickWindow) {
+        int sec = static_cast<int>(std::ceil(m_disguiseTimer));
+        if (sec >= 1 && sec != m_lastTickSecond) {
+            m_lastTickSecond = sec;
+            m_audio.PlayTick();
+        }
+    }
+
+    // Early warning when a fooled guard is starting to notice you up close.
+    if (m_disguiseNoticeCooldown <= 0.0f) {
+        for (const auto& g : m_guards) {
+            if (DisguiseFools(g) && g.suspicion >= rul::kSuspicionNoticeThreshold) {
+                SetHint(txt::kDisguiseCloseHint, 2.0f);
+                m_disguiseNoticeCooldown = rul::kDisguiseNoticeCooldown;
+                break;
+            }
+        }
+    }
 }
 
 void StealthGame::AddGuard(GuardKind kind, const Vec2& pos, bool hasKey) {
@@ -343,6 +444,7 @@ void StealthGame::GenerateMap() {
     m_npc = RescueNpc{};
     m_stone = ThrownStone{};
     m_noiseRings.clear();
+    m_disguises.clear();
 
     m_biome = game::BiomeIndexForFloor(m_floor);
     const auto& bd = game::BiomeDefs(m_biome);
@@ -447,6 +549,102 @@ void StealthGame::GenerateMap() {
         p.y = std::floor(p.y) + 0.5f;
         SetTile((int)std::floor(p.x), (int)std::floor(p.y), Tile::Exit);
         m_exits.push_back(p);
+    }
+
+    // --- Room zone tags (PUBLIC / PATROL / RESTRICTED) ---
+    m_zone.assign(m_mapW * m_mapH, static_cast<uint8_t>(ZoneTag::Public));
+    for (auto& r : m_rooms) r.zone = ZoneTag::Public;
+    const int restrictedChance = (m_floor >= 3) ? 26 : 18;
+    const int patrolChance = 38;
+    for (size_t i = 1; i < m_rooms.size(); ++i) {
+        int roll = RandInt(m_rng, 0, 99);
+        if (roll < restrictedChance) m_rooms[i].zone = ZoneTag::Restricted;
+        else if (roll < restrictedChance + patrolChance) m_rooms[i].zone = ZoneTag::Patrol;
+    }
+    auto applyZones = [&]() {
+        std::fill(m_zone.begin(), m_zone.end(), static_cast<uint8_t>(ZoneTag::Public));
+        for (const auto& r : m_rooms) {
+            for (int yy = r.y; yy < r.y + r.h; ++yy) {
+                for (int xx = r.x; xx < r.x + r.w; ++xx) {
+                    if (xx < 0 || yy < 0 || xx >= m_mapW || yy >= m_mapH) continue;
+                    m_zone[TileIndex(xx, yy)] = static_cast<uint8_t>(r.zone);
+                }
+            }
+        }
+    };
+    applyZones();
+
+    auto roomIndexAt = [&](int tx, int ty) -> int {
+        for (size_t i = 0; i < m_rooms.size(); ++i) {
+            const auto& r = m_rooms[i];
+            if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return static_cast<int>(i);
+        }
+        return -1;
+    };
+
+    // Guarantee at least one PUBLIC route from the spawn to an exit.
+    std::vector<bool> onPublicRoute(m_rooms.size(), false);
+    {
+        static const int kDx[4] = { 1, -1, 0, 0 };
+        static const int kDy[4] = { 0, 0, 1, -1 };
+        int sx = static_cast<int>(std::floor(m_playerPos.x));
+        int sy = static_cast<int>(std::floor(m_playerPos.y));
+        const int start = TileIndex(sx, sy);
+        std::vector<int> prev(m_mapW * m_mapH, -1);
+        std::vector<int> queue;
+        queue.reserve(256);
+        prev[start] = start;
+        queue.push_back(start);
+        int found = -1;
+        for (size_t head = 0; head < queue.size() && found < 0; ++head) {
+            int cur = queue[head];
+            int cx = cur % m_mapW;
+            int cy = cur / m_mapW;
+            if (GetTile(cx, cy) == Tile::Exit) { found = cur; break; }
+            for (int k = 0; k < 4; ++k) {
+                int nx = cx + kDx[k], ny = cy + kDy[k];
+                if (nx < 0 || ny < 0 || nx >= m_mapW || ny >= m_mapH) continue;
+                if (IsSolid(nx, ny)) continue;
+                int ni = TileIndex(nx, ny);
+                if (prev[ni] != -1) continue;
+                prev[ni] = cur;
+                queue.push_back(ni);
+            }
+        }
+        if (found >= 0) {
+            for (int cur = found; ; cur = prev[cur]) {
+                int cx = cur % m_mapW;
+                int cy = cur / m_mapW;
+                int ri = roomIndexAt(cx, cy);
+                if (ri >= 0) {
+                    m_rooms[ri].zone = ZoneTag::Public;
+                    onPublicRoute[ri] = true;
+                }
+                if (cur == start) break;
+            }
+            onPublicRoute[0] = true;
+            applyZones();
+        }
+    }
+
+    // Keep at least one RESTRICTED room off the public route so the guard
+    // uniform always has a "foreign zone" to watch out for.
+    {
+        bool anyRestricted = false;
+        for (const auto& r : m_rooms) {
+            if (r.zone == ZoneTag::Restricted) { anyRestricted = true; break; }
+        }
+        if (!anyRestricted && m_rooms.size() >= 4) {
+            std::vector<int> candidates;
+            for (size_t i = 1; i < m_rooms.size(); ++i) {
+                if (i < onPublicRoute.size() && onPublicRoute[i]) continue;
+                candidates.push_back(static_cast<int>(i));
+            }
+            if (!candidates.empty()) {
+                m_rooms[candidates[RandInt(m_rng, 0, static_cast<int>(candidates.size()) - 1)]].zone = ZoneTag::Restricted;
+                applyZones();
+            }
+        }
     }
 
     // Objective selection by floor / biome.
@@ -584,6 +782,49 @@ void StealthGame::GenerateMap() {
         }
     }
 
+    // Guard uniform lockers: 1-2 per floor, leaning towards patrol/restricted rooms.
+    {
+        std::vector<int> preferredRooms;
+        for (size_t i = 0; i < m_rooms.size(); ++i) {
+            if (m_rooms[i].zone != ZoneTag::Public) preferredRooms.push_back(static_cast<int>(i));
+        }
+        int disguiseCount = RandInt(m_rng, rul::kDisguisePerFloorMin, rul::kDisguisePerFloorMax);
+        for (int i = 0; i < disguiseCount; ++i) {
+            for (int attempt = 0; attempt < 80; ++attempt) {
+                int ri;
+                if (!preferredRooms.empty() && RandInt(m_rng, 0, 99) < 65) {
+                    ri = preferredRooms[RandInt(m_rng, 0, static_cast<int>(preferredRooms.size()) - 1)];
+                } else {
+                    ri = RandInt(m_rng, 0, static_cast<int>(m_rooms.size()) - 1);
+                }
+                Vec2 p = roomSpot(m_rooms[ri]);
+                if (Len2(p - m_playerPos) < 3.0f) continue;
+                if (!farFromExits(p, 0.9f)) continue;
+                if (m_relic.present && Len2(p - m_relic.pos) < 1.0f) continue;
+                if (m_npc.present && Len2(p - m_npc.pos) < 1.0f) continue;
+                bool clash = false;
+                for (const auto& l : m_loot) if (!l.taken && Len2(l.pos - p) < 1.0f) { clash = true; break; }
+                if (!clash) for (const auto& mk : m_medkits) if (!mk.taken && Len2(mk.pos - p) < 1.0f) { clash = true; break; }
+                if (!clash) for (const auto& g : m_guards) if (Len2(g.pos - p) < 1.2f) { clash = true; break; }
+                if (!clash) for (const auto& d : m_disguises) if (Len2(d.pos - p) < 2.0f) { clash = true; break; }
+                if (clash) continue;
+                DisguisePickup dp;
+                dp.pos = p;
+                dp.kind = DisguiseKind::Guard;
+                dp.taken = false;
+                m_disguises.push_back(dp);
+                break;
+            }
+        }
+        if (m_disguises.empty()) {
+            DisguisePickup dp;
+            dp.pos = RandomFloorPosFar(3.0f, 1.0f);
+            dp.kind = DisguiseKind::Guard;
+            dp.taken = false;
+            m_disguises.push_back(dp);
+        }
+    }
+
     m_stones = (int)rul::kBaseStones + (HasGadget(Gadget::StonePouch) ? 2 : 0);
 }
 
@@ -615,6 +856,15 @@ void StealthGame::NewRun() {
     m_floatTexts.clear();
     m_noiseRings.clear();
     m_stone = ThrownStone{};
+    m_disguises.clear();
+    m_disguiseOwned = DisguiseKind::None;
+    m_disguiseActive = false;
+    m_disguiseTimer = 0.0f;
+    m_disguiseBreakTimer = 0.0f;
+    m_disguiseNoticeCooldown = 0.0f;
+    m_lastTickSecond = 0;
+    m_disguiseToast.clear();
+    m_disguiseToastTimer = 0.0f;
     m_runs += 1;
     RequestConfigSave();
     BuildFloor(m_floor);
@@ -638,6 +888,15 @@ void StealthGame::BuildFloor(int floor) {
     m_alarmCooldown = 0.0f;
     m_reinforceSpawned = 0;
     m_floorDetected = false;
+    // A worn uniform is spent; a stowed one stays in the single slot.
+    if (m_disguiseActive) m_disguiseOwned = DisguiseKind::None;
+    m_disguiseActive = false;
+    m_disguiseTimer = 0.0f;
+    m_disguiseBreakTimer = 0.0f;
+    m_disguiseNoticeCooldown = 0.0f;
+    m_lastTickSecond = 0;
+    m_disguiseToast.clear();
+    m_disguiseToastTimer = 0.0f;
     UpdateVisibility();
 }
 
@@ -669,6 +928,7 @@ void StealthGame::EndRun() {
 
 void StealthGame::DamagePlayer(int amount) {
     if (m_damageCooldown > 0.0f) return;
+    if (m_disguiseActive) BreakDisguise(txt::kDisguiseHurt);
     m_hp -= amount;
     m_damageCooldown = rul::kCatchCooldown;
     if (m_engine) PulseVibration(m_engine->GetInput(), 0.8f, 0.6f, 0.25f);
@@ -709,7 +969,9 @@ void StealthGame::UpdateVisibility() {
     // Tile highlight: which visible tiles are covered by a guard's line of sight?
     std::fill(m_exposed.begin(), m_exposed.end(), 0);
     for (const auto& g : m_guards) {
+        const bool fooled = DisguiseFools(g);
         float viewDist = GuardViewDist(g);
+        if (fooled) viewDist = (std::min)(viewDist, rul::kDisguiseCloseRange);
         float cosHalf = std::cos(GuardViewHalfAngle(g));
         Vec2 gf = Norm2(g.facing);
         int minX = (std::max)(0, (int)std::floor(g.pos.x - viewDist));
@@ -723,6 +985,13 @@ void StealthGame::UpdateVisibility() {
                 Vec2 tc = TileCenter(tx, ty);
                 Vec2 d = tc - g.pos;
                 float dist = Len2(d);
+                if (fooled) {
+                    // Fooled guards only threaten the 1.5-tile close range (360 degrees).
+                    if (dist > viewDist) continue;
+                    if (!HasLineOfSight(g.pos, tc)) continue;
+                    m_exposed[idx] = 1;
+                    continue;
+                }
                 bool smellHit = (g.kind == GuardKind::Dog && dist < rul::kDogSmellRadius);
                 if (!smellHit) {
                     if (dist > viewDist) continue;
@@ -783,6 +1052,7 @@ void StealthGame::UpdatePlayer(float dt, Input& input) {
     // Throw a stone (noise decoy).
     if (input.ActionPressed(game::Aid(GameAction::Throw))) {
         if (m_stones > 0 && !m_stone.active) {
+            if (m_disguiseActive) BreakDisguise(txt::kDisguiseAttack);
             m_stones--;
             Vec2 dir = Norm2(m_playerFacing);
             if (dir.x == 0.0f && dir.y == 0.0f) dir = { 0.0f, -1.0f };
@@ -836,6 +1106,35 @@ void StealthGame::UpdatePlayer(float dt, Input& input) {
                     break;
                 }
             }
+            // Guard uniform lockers: one-slot pickup.
+            if (!handled) {
+                for (auto& dp : m_disguises) {
+                    if (dp.taken) continue;
+                    if (Len2(m_playerPos - dp.pos) > rul::kDisguisePickupRange) continue;
+                    if (m_disguiseOwned != DisguiseKind::None || m_disguiseActive) {
+                        SetHint(txt::kDisguiseSlotFull);
+                    } else {
+                        dp.taken = true;
+                        m_disguiseOwned = dp.kind;
+                        SpawnFloatText(dp.pos, txt::kDisguiseTaken, col::kDisguise);
+                        SetHint(txt::kDisguiseReadyHint, 2.8f);
+                        if (m_engine) PulseVibration(m_engine->GetInput(), 0.2f, 0.4f, 0.12f);
+                    }
+                    handled = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Wear / use the single disguise slot.
+    if (input.ActionPressed(game::Aid(GameAction::Disguise))) {
+        if (m_disguiseActive) {
+            SetHint(txt::kDisguiseAlreadyOn);
+        } else if (m_disguiseOwned == DisguiseKind::None) {
+            SetHint(txt::kDisguiseNoSlot);
+        } else {
+            ActivateDisguise();
         }
     }
 }
@@ -942,15 +1241,22 @@ void StealthGame::UpdateAlarm(float dt) {
 void StealthGame::UpdateGuards(float dt) {
     const auto& preset = game::Preset(m_difficulty);
     const float catchDist = rul::kCatchDistance;
-    const float suspicionBuildMul = rul::kSuspicionBuildMul * (HasMutator(Mutator::IronNerves) ? 0.75f : 1.0f);
+    float suspicionBuildMul = rul::kSuspicionBuildMul * (HasMutator(Mutator::IronNerves) ? 0.75f : 1.0f);
+    // Foreign zone: a guard uniform is out of place in a restricted room,
+    // so suspicion builds faster even during the short grace buffer.
+    if (m_disguiseActive && ZoneAt(m_playerPos) == ZoneTag::Restricted) {
+        suspicionBuildMul *= rul::kDisguiseForeignBuildMul;
+    }
     const float guardSpeedMul = HasMutator(Mutator::Hunters) ? 1.15f : 1.0f;
 
     std::vector<Vec2> alertShouts;
+    bool disguiseBlown = false;
 
     for (auto& g : m_guards) {
         if (g.alertFlash > 0.0f) g.alertFlash -= dt;
 
         GuardState prevState = g.state;
+        const bool fooledNow = DisguiseFools(g);
         float detection = GuardDetection(g);
         bool canSee = detection > 0.0f;
         g.seesPlayer = canSee;
@@ -1007,6 +1313,13 @@ void StealthGame::UpdateGuards(float dt) {
 
         // Upward state transitions from the perception meter.
         if (canSee && g.suspicion >= 1.0f) {
+            // Being unmasked at close range is worse than a normal detection:
+            // the uniform is spent and the alarm is escalated.
+            if (fooledNow && !disguiseBlown) {
+                disguiseBlown = true;
+                if (g.state == GuardState::Alert) alertShouts.push_back(g.pos);
+                BreakDisguise(txt::kDisguiseBlown);
+            }
             g.state = GuardState::Alert;
             g.searchTimer = rul::kAlertSearchTime;
         } else if (g.suspicion >= rul::kSuspicionSearchThreshold) {
@@ -1108,6 +1421,11 @@ void StealthGame::UpdateGuards(float dt) {
         if (g.kind != GuardKind::Camera) {
             Vec2 toP = m_playerPos - g.pos;
             if (Len2(toP) < catchDist && (canSee || g.state == GuardState::Alert)) {
+                const bool unmaskedCatch = DisguiseFools(g);
+                if (unmaskedCatch) {
+                    disguiseBlown = true;
+                    BreakDisguise(txt::kDisguiseBlown);
+                }
                 DamagePlayer(rul::kCatchDamage);
                 const Vec2 kb = g.pos - Norm2(toP) * 0.8f;
                 if (CanWalk(kb.x, kb.y, rul::kGuardRadius)) g.pos = kb;
@@ -1118,6 +1436,8 @@ void StealthGame::UpdateGuards(float dt) {
                     g.searchTimer = rul::kAlertSearchTime;
                     g.alertFlash = 0.45f;
                     alertShouts.push_back(g.pos);
+                } else if (unmaskedCatch) {
+                    alertShouts.push_back(g.pos);
                 }
                 if (m_screen != Screen::Playing) return;
             }
@@ -1126,21 +1446,32 @@ void StealthGame::UpdateGuards(float dt) {
 
     // Alarm handling and shouting to nearby guards.
     if (!alertShouts.empty()) {
+        const bool wasAlarmActive = m_alarmActive;
         if (!m_alarmActive) {
             m_alarmActive = true;
-            m_alarmTimer = rul::kAlarmDuration;
-            if (m_alarmCooldown <= 0.0f) {
-                m_alarmStrikes += 1;
-                m_alarmCooldown = 3.0f;
-            }
+            m_alarmTimer = disguiseBlown ? rul::kDisguiseBlownAlarmTime : rul::kAlarmDuration;
+        } else if (disguiseBlown) {
+            // Being unmasked shortens the fuse even if an alarm is already running.
+            m_alarmTimer = (std::min)(m_alarmTimer, rul::kDisguiseBlownAlarmTime);
+        }
+        if (disguiseBlown) {
+            m_alarmStrikes += rul::kDisguiseBlownStrikes;
+            m_alarmCooldown = 3.0f;
+            SetHint(txt::kDisguiseBlownHint, 3.0f);
+        } else if (m_alarmCooldown <= 0.0f) {
+            m_alarmStrikes += 1;
+            m_alarmCooldown = 3.0f;
         }
         m_floorDetected = true;
-        if (m_engine) PulseVibration(m_engine->GetInput(), 0.4f, 0.2f, 0.12f);
+        if ((!wasAlarmActive || disguiseBlown) && m_engine) {
+            PulseVibration(m_engine->GetInput(), 0.5f, 0.3f, 0.15f);
+        }
+        const float shoutRadius = rul::kPropagateAlertRadius * (disguiseBlown ? rul::kDisguiseBlownPropagateMul : 1.0f);
         for (const Vec2& shoutPos : alertShouts) {
             for (auto& other : m_guards) {
                 if (other.state == GuardState::Alert) continue;
                 if (other.kind == GuardKind::Camera) continue;
-                if (Len2(other.pos - shoutPos) > rul::kPropagateAlertRadius) continue;
+                if (Len2(other.pos - shoutPos) > shoutRadius) continue;
                 other.lastKnownPos = m_playerPos;
                 if (other.suspicion < rul::kNoiseSuspicion) other.suspicion = rul::kNoiseSuspicion;
                 if (other.state == GuardState::Patrol || other.state == GuardState::Suspicious) {
@@ -1192,10 +1523,13 @@ void StealthGame::UpdatePlaying(float dt, Input& input) {
     if (m_damageCooldown > 0.0f) m_damageCooldown -= dt;
     if (m_hintTimer > 0.0f) m_hintTimer -= dt;
     if (m_alarmCooldown > 0.0f) m_alarmCooldown -= dt;
+    if (m_disguiseToastTimer > 0.0f) m_disguiseToastTimer -= dt;
 
     const int floorBefore = m_floor;
     UpdatePlayer(dt, input);
     if (m_screen != Screen::Playing || m_floor != floorBefore) return;
+    UpdateDisguise(dt);
+    if (m_floor != floorBefore) return;
 
     // Thrown stone flight + landing noise.
     if (m_stone.active) {

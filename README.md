@@ -8,6 +8,8 @@ Sneak through eight procedurally generated floors across five biomes, steal gold
 
 - **Suspicion, not binary sight**: guards fill a suspicion meter when they notice you - yellow (noticed) -> orange (searching) -> red (chase). Break line of sight while they are still noticing you and they calm down; once they are chasing they run to your **last known position** and search it before giving up.
 - **Noise and tools**: crouch-sneak (quiet), run (loud) or **throw a stone** (3 per floor) to lure guards to a clatter. Guards hear with a radius; dogs hear twice as far. Throw decoys never raise the alarm on their own.
+- **Guard uniform (disguise)**: pick up a spare uniform from a locker (`E`), then wear it with `R` / `RB`. For 12 seconds guards and captains stop recognizing you at range - their vision cones visually shrink to a 1.5-tile close-range ring - but dogs, cameras and the Warden are never fooled. Only one uniform can be carried and it is single-use. Running, throwing a stone, taking damage or entering a Restricted room tears it off after a short 0.4 s grace window; the timer ticks audibly in its last 3 seconds. Being recognized up close while disguised blows the uniform: the alarm lasts 10 s instead of 18 s and adds 2 alarm strikes instead of 1.
+- **Room zones**: every floor is split into Public, Patrol (blue tint) and Restricted (red tint) rooms; the spawn room and a full route to an exit are always Public. A guard uniform only works in Public and Patrol rooms - in Restricted rooms it fails, and guards notice you faster while you still wear it.
 - **Cover and line-of-sight highlight**: visible tiles covered by a guard's sight are tinted red; shadow tiles (cover) are tinted green; seeing guards draw a line of sight to you; your current noise radius is shown while moving.
 - **Exits, keys and alarms**: each floor has multiple exits (except the final vault). On some floors the exits are locked and a **Captain** (or the **Warden**) carries the key - sneak up behind them and pickpocket it. If any guard raises the alarm, a timer starts and reinforcements arrive when it expires; every 2 alarm strikes adds an extra guard to the next floor.
 - **Objectives**: Escape, Steal Relic (grab the relic before leaving), Ghost Run (no alarm on that floor for the bonus), Rescue (free the prisoner, then escape).
@@ -24,8 +26,9 @@ Sneak through eight procedurally generated floors across five biomes, steal gold
 |---|---|---|
 | Move | `W A S D` / Arrow keys | Left stick / D-pad |
 | Sneak (slower, quieter, harder to spot) | `Shift` | `X` / `LB` |
-| Interact (exit / pickpocket / rescue) | `E` / `Enter` | `A` |
+| Interact (exit / pickpocket / rescue / take uniform) | `E` / `Enter` | `A` |
 | Throw stone (noise lure) | `Q` / Right mouse button | `Y` |
+| Wear / activate guard uniform | `R` | `RB` |
 | Pause / Back | `Esc` | `B` / `Start` |
 
 Bindings can be remapped in **Controls**. Settings (difficulty, minimap, vision cones, music, volume, vsync, low latency, vibration) are saved to `shadow_heist.cfg` along with profile stats and Armory progress.
@@ -67,5 +70,5 @@ cmake --build build-cmake
 - `src/game_simulation.cpp` - map/biome generation, player, noise, guard AI (suspicion, search, BFS pathing), alarm and objectives.
 - `src/game_render.cpp` - world/map/entity rendering, cover/LOS highlights, fog of war, minimap, floor banner.
 - `src/game_ui.cpp` - HUD, objective panel, menus, settings, controls, armory, pause and end screens.
-- `assets/stealth.mp3`, `assets/alert.mp3` - music tracks.
+- `assets/stealth.mp3`, `assets/alert.mp3` - music tracks; `assets/tick.wav` - disguise timer tick.
 - `deps/lightfeather-engine` - LightFeather engine + library submodules.
